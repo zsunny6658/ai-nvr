@@ -89,6 +89,12 @@ public class RecordingService {
      * 只有毫秒精度，分段写入间隔几毫秒会落在同一毫秒而漏检）。null 表示不可探测。
      */
     private volatile java.nio.file.attribute.FileTime indexDirMtime;
+    /**
+     * 首次索引构建是否完成。v2.3.1 第三十三轮：构造器改为<b>异步</b>构建索引——录像目录积累
+     * 上万分段时，同步扫盘会阻塞 Spring bean 初始化，导致端口延迟监听（nginx 502）与启动慢；
+     * 构建完成前 {@link #list}/{@link #timeline} 返回空（不缓存），完成后切回内存索引。
+     */
+    private volatile boolean indexReady;
     private final ScheduledExecutorService indexRefresher = Executors
             .newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "recording-index");
@@ -139,8 +145,11 @@ public class RecordingService {
         Integer wp = settingsStore.recordMaxPercent();
         this.waterPercent = (wp != null && wp > 0) ? Math.min(wp, 95) : 0;
         ensureDir(rootDir);
-        // v2.3.1 索引化：启动同步建一次索引（空目录廉价），后台周期刷新捕捉写入中分段的增长
-        refreshIndex();
+        // v2.3.1 索引化（第三十三轮修正）：启动<b>不阻塞</b>地异步构建索引——24/7 录像目录
+        // 积累上万分段时，同步扫盘（listFiles+逐文件 stat）会阻塞 Spring bean 初始化，
+        // 导致端口延迟监听（nginx 502）与启动慢（实测上万分段 60~120s）。改由后台单线程
+        // executor 构建，完成前 indexReady=false，list/timeline 返回空；完成后自动生效。
+        indexRefresher.execute(this::refreshIndexSafe);
         indexRefresher.scheduleWithFixedDelay(this::refreshIndexSafe,
                 INDEX_REFRESH_SEC, INDEX_REFRESH_SEC, TimeUnit.SECONDS);
     }
@@ -169,6 +178,16 @@ public class RecordingService {
         segIndex.clear();
         segIndex.putAll(fresh);
         indexDirMtime = dirMtime(dir);
+        // 首次构建完成：list/timeline 从「未就绪返回空」切换到内存索引（缓存同步失效）。
+        if (!indexReady) {
+            indexReady = true;
+            invalidateListCache();
+        }
+    }
+
+    /** 索引是否已构建完成（供测试与状态查询）。 */
+    boolean isIndexReady() {
+        return indexReady;
     }
 
     /** 目录 mtime（高精度）；不可读返回 null。 */
@@ -440,6 +459,11 @@ public class RecordingService {
     /** 枚举录像分段文件（仅根目录下的 mp4，HLS 缓存子目录不计）。结果缓存 {@value #LIST_CACHE_MS}ms。 */
     public List<Map<String, Object>> list(String didFilter) throws IOException {
         ensureIndexFresh();
+        if (!indexReady) {
+            // 索引构建中（启动后短暂窗口）：返回空且不缓存，避免把空结果写进 listCache
+            // 导致就绪后仍需等 TTL；前端显示空态，索引就绪后下一次请求自动可见。
+            return List.of();
+        }
         String key = (didFilter == null || didFilter.isBlank()) ? "*" : didFilter;
         List<Map<String, Object>> cached = listCache;
         if (cached != null && key.equals(listCacheKey)) {
@@ -522,6 +546,13 @@ public class RecordingService {
 
         // v2.3.1 索引化：回放页每次打开都全目录 listFiles 是「加载回放慢」的元凶之一，改读内存索引
         ensureIndexFresh();
+        if (!indexReady) {
+            Map<String, Object> pending = new HashMap<>();
+            pending.put("did", did);
+            pending.put("date", day.toString());
+            pending.put("segments", List.of());
+            return pending; // 索引构建中：返回空段列表，就绪后重试自动可见
+        }
         List<Map<String, Object>> segs = new ArrayList<>();
         for (Map.Entry<String, SegMeta> e : segIndex.entrySet()) {
             String fname = e.getKey();

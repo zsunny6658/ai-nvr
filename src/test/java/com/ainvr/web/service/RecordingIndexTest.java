@@ -42,7 +42,7 @@ class RecordingIndexTest {
     private RecordingService service;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() throws Exception {
         Files.write(dir.resolve(A), "AAA-1".getBytes(StandardCharsets.UTF_8));
         Files.write(dir.resolve(B), "BBB-22".getBytes(StandardCharsets.UTF_8));
         Files.write(dir.resolve(C), "CCC-333".getBytes(StandardCharsets.UTF_8));
@@ -51,6 +51,16 @@ class RecordingIndexTest {
         AppSettingsStore settings = Mockito.mock(AppSettingsStore.class);
         Mockito.when(settings.recordingDir()).thenReturn(dir.toString());
         service = new RecordingService(props, null, null, null, settings);
+        awaitIndex(service);
+    }
+
+    /** 第三十三轮：构造器改为异步建索引，测试须等待首次构建完成再断言。 */
+    private void awaitIndex(RecordingService svc) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (!svc.isIndexReady() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertTrue(svc.isIndexReady(), "录像索引应在 5s 内构建完成");
     }
 
     private void setMtime(String name, long ms) throws IOException {
@@ -105,7 +115,7 @@ class RecordingIndexTest {
     }
 
     @Test
-    void 目录切换后索引重建() throws IOException {
+    void 目录切换后索引重建() throws Exception {
         service.list(null); // 建立旧目录索引
         Path dir2 = dir.resolve("second");
         Files.createDirectories(dir2);
@@ -118,6 +128,7 @@ class RecordingIndexTest {
         AppSettingsStore settings = Mockito.mock(AppSettingsStore.class);
         Mockito.when(settings.recordingDir()).thenReturn(dir2.toString());
         RecordingService svc2 = new RecordingService(props, null, null, null, settings);
+        awaitIndex(svc2);
         List<Map<String, Object>> out = svc2.list(null);
         assertEquals(1, out.size());
         assertEquals(name, out.get(0).get("name"));
