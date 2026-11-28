@@ -3431,7 +3431,9 @@
         if (mode === 'auto' && !state.forceCompat && state.previewDid) {
             state.forceCompat = true;
             state.recoveredOnce = false;
-            toast('H.265 无法播放，已切换到兼容画面', 'ok');
+            // v2.3.1 第三十二轮：不再笼统归因「H.265 无法播放」——真机日志证明绝大多数
+            // 降级是直播建立慢/推流中断，而非解码问题，误导用户以为设备或编码坏了。
+            toast('高清直播暂未建立，已切换到兼容画面（可在顶栏「画面」切回 HLS）', 'ok');
             var c = findDevice(state.previewDid);
             if (c) { applyPreviewPlayback(state.previewDid, withToken(c.hlsUrl)); }
             return;
@@ -3763,10 +3765,13 @@
             // v2.3.1 第二十七轮：先原路重试一次 MMS（真机实锤首轮失败多为冷启动等片超时，
             // 不是链路坏）；重试再失败才降级。blob 直链在 iPhone 上必被 AVPlayer 全屏接管，
             // 绝不再作为 iPhone 的降级路径。
+            // v2.3.1 第三十二轮：重试期间给出可见反馈——冷启动 18s+12s 等待不能让用户
+            // 面对静默加载转圈（体感「等待加载」的主要来源之一）。
+            toast('摄像头连接较慢，正在重试建立直播…', 'info');
             var r = mountPreviewMms(video, did);
             if (r) { state.liveMms.retried = true; reportMountPath('mms-retry'); return; }
         }
-        autoFallbackToCompat('直播推流中断：已切换到兼容画面（每秒刷新）。');
+        autoFallbackToCompat('直播推流中断：已切换到兼容画面（约 2 帧/秒）。');
     }
 
     /* ==================== v2.3.1 第二十七轮：iPhone MMS-VOD 内联回放 ====================

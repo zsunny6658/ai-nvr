@@ -39,6 +39,14 @@ public final class Cs2 {
     public static final int HANDSHAKE_TIMEOUT_MS = 5_000;
     /** 握手重发间隔 / UDP 命令重传间隔。 */
     public static final int RETRY_INTERVAL_MS = 1_000;
+    /**
+     * v2.3.1 第三十二轮（预览提速）：握手 LAN_SEARCH/PUNCH 重发间隔 200ms。
+     *
+     * <p>原实现与命令重传共用 1s 间隔——UDP 局域网丢一个握手包就白等 1 秒，两阶段
+     * （LAN_SEARCH→PUNCH、PUNCH→RDY）串起来平均多花 1~2s，正是预览「等待加载」
+     * 主体之一。局域网 200ms 重发带宽开销可忽略（每包仅 4~16B），go2rtc 也用亚秒间隔。</p>
+     */
+    public static final int HANDSHAKE_RETRY_MS = 200;
     /** UDP 命令最大发送次数。 */
     public static final int CMD_MAX_SENDS = 5;
     /** TCP 拨号超时。 */

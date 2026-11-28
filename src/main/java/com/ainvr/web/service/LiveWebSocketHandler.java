@@ -56,7 +56,6 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
         this.hls = hls;
         this.hub = hub;
     }
-
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
         String did = extractDid(session);
@@ -129,6 +128,16 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                     HlsService.LiveChunk chunk = from == null
                             ? hls.liveChunk(did, null, 1, 18000)
                             : hls.liveSegments(did, from, 2, 6000);
+                    if (chunk == null && from == null) {
+                        // v2.3.1 第三十二轮：区分「建连慢」与「真没流」。冷启动全链路
+                        // （云端协商+CS2 握手+VideoStart）真机实测 1.8~5.6s，叠加 HlsSink
+                        // 首片对齐 GOP 再等 3s，网络抖动/设备响应慢时 18s 截止会被冲破——
+                        // 而此时上游可能马上就要出片。若上游尚无首帧（建连中/拨流中），
+                        // 再给一轮 12s；上游已健康却仍无分片说明 HlsSink 侧异常，立即终止。
+                        if (!hub.isHealthy(did)) {
+                            chunk = hls.liveChunk(did, null, 1, 12000);
+                        }
+                    }
                     if (chunk == null) {
                         // 设备离线/直播中断：通知前端走降级链路
                         if (session.isOpen()) {

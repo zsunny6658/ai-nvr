@@ -52,7 +52,10 @@ public final class MissClient implements AutoCloseable {
      * @param transport ""=设备决定、"udp"、"tcp"
      */
     public static MissClient connect(P2pConnectParams params, String transport) throws IOException {
+        // v2.3.1 第三十二轮：分步耗时打点——预览「等待加载」的量化依据（拨号/登录各占多少）
+        long t0 = System.currentTimeMillis();
         Cs2Connection conn = Cs2Dialer.dial(params.host(), transport);
+        long dialMs = System.currentTimeMillis() - t0;
 
         byte[] clientPrivate = CryptoUtils.unhex(params.clientPrivateHex());
         byte[] devicePublic = CryptoUtils.unhex(params.devicePublicHex());
@@ -64,7 +67,8 @@ public final class MissClient implements AutoCloseable {
             conn.close();
             throw e;
         }
-        log.info("MISS 会话登录成功（model={}）", params.model());
+        log.info("MISS 会话登录成功（model={}，CS2 拨号 {}ms，登录+密钥 {}ms）",
+                params.model(), dialMs, System.currentTimeMillis() - t0 - dialMs);
         MissClient client = new MissClient(conn, sharedKey, params.model());
         client.startCommandDrain();
         return client;

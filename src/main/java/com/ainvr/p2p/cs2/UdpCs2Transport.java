@@ -42,12 +42,14 @@ final class UdpCs2Transport implements Cs2Transport {
     }
 
     /**
-     * 每秒重发 req，直到收到同 IP、长度 ≥16 且满足判定的回包；命中后更新对端端口。
+     * 每 {@value Cs2#HANDSHAKE_RETRY_MS}ms 重发 req，直到收到同 IP、长度 ≥16 且满足判定的
+     * 回包；命中后更新对端端口。（v2.3.1 第三十二轮：原 1s 间隔在 UDP 丢包时白白拖慢握手，
+     * 提速为 200ms——局域网带宽开销可忽略。）
      */
     byte[] writeUntil(byte[] req, Predicate<byte[]> ok, long totalTimeoutMs) throws IOException {
         byte[] buf = new byte[Cs2.READ_BUF_SIZE];
         long deadline = System.currentTimeMillis() + totalTimeoutMs;
-        socket.setSoTimeout(Cs2.RETRY_INTERVAL_MS);
+        socket.setSoTimeout(Cs2.HANDSHAKE_RETRY_MS);
         write(req);
         while (true) {
             DatagramPacket dp = new DatagramPacket(buf, buf.length);

@@ -70,7 +70,10 @@ public final class CloudMissOpener implements MissOpener {
     public MissClient open() throws IOException {
         // 关键：每次重连都取最新设备（云端每 60s 刷新，IP / 在线状态可能已变）
         CameraDevice device = deviceSupplier.get();
+        // v2.3.1 第三十二轮：协商/取流分步计时——预览等待的量化依据
+        long t0 = System.currentTimeMillis();
         P2pConnectParams params = negotiateWithRecovery(device);
+        long negotiateMs = System.currentTimeMillis() - t0;
 
         if (device.model() != null && device.model().contains(".cateye.")) {
             try {
@@ -111,6 +114,8 @@ public final class CloudMissOpener implements MissOpener {
             }
             client.startMedia(channel, q, a);
             ok = true;
+            log.info("[{}] 上游开启完成（云端协商 {}ms，CS2+MISS+VideoStart {}ms）",
+                    device.did(), negotiateMs, System.currentTimeMillis() - t0 - negotiateMs);
             return client;
         } finally {
             if (!ok) {
