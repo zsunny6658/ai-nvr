@@ -272,6 +272,10 @@ public class HlsService {
             }
             if (System.currentTimeMillis() >= deadline) {
                 touch(did);
+                // 第四十轮诊断：首片超时时打印 sink 内部状态，一锤定音定位真机根因
+                HlsSink ds = sinks.get(did);
+                log.warn("[{}] HLS 首片超时诊断（{}）：{}", did,
+                        from == null ? "首包" : "续片", ds == null ? "无 sink" : ds.diagState());
                 return null;
             }
             Thread.sleep(400);

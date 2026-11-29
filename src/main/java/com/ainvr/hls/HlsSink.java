@@ -386,6 +386,21 @@ public final class HlsSink implements StreamSink {
         return videoPackets.get();
     }
 
+    /**
+     * 第四十轮诊断：首片超时时输出 sink 内部状态，区分三种根因：
+     * ① videoPackets=0 → 上游根本没喂帧（设备休眠/推流断）；
+     * ② videoPackets>0 但 waitKey=true → 卡在等 IDR；
+     * ③ 有分片但 playlist 读不到 → muxer/BSF 写片问题。
+     */
+    public String diagState() {
+        return "videoPackets=" + videoPackets.get()
+                + " waitKey=" + waitKey
+                + " muxer=" + (muxer != null && muxer.ctx != null)
+                + " segs=" + playlistSegmentNumbers()
+                + " firstFrameMs=" + (baseDevTs < 0 ? -1 : baseDevTs)
+                + " lastVideoMs=" + lastVideoMs;
+    }
+
     public synchronized void shutdown() {
         closed = true;
         if (muxer != null) {

@@ -27,6 +27,8 @@
         ptzSeq: 0,
         // v1.2.3：兼容画面轮询 / 自动降级 / 外网临时链接
         compatTimer: null, compatSeq: 0, compatFails: 0, forceCompat: false,
+        // v2.3.1 第四十一轮：兼容画面自动回升（对标 go2rtc/EasyNVR：失败不锁死，按能力重试）
+        compatAuto: false, probeTimer: null, probeBackoff: 0, probing: false,
         liveShare: null,
         // v1.2.2：录像文件页批量选择（name 集合 + 当前列表 name→size，用于显示选中容量）
         recSelected: new Set(),
@@ -3400,6 +3402,9 @@
         state.compatFails = 0;
         img.hidden = false;
         $('compatBadge').hidden = false;
+        if (state.compatAuto) {
+            $('compatBadge').textContent = '兼容画面 · 稍后自动尝试高清';
+        }
         $('previewVideo').hidden = true;
         $('previewHint').hidden = true;
         $('previewLoading').hidden = true;
@@ -3433,16 +3438,74 @@
     function autoFallbackToCompat(msg) {
         var mode = $('previewMode') ? ($('previewMode').value || 'auto') : 'auto';
         if (mode === 'auto' && !state.forceCompat && state.previewDid) {
-            state.forceCompat = true;
+            markAutoCompat();
             state.recoveredOnce = false;
             // v2.3.1 第三十二轮：不再笼统归因「H.265 无法播放」——真机日志证明绝大多数
             // 降级是直播建立慢/推流中断，而非解码问题，误导用户以为设备或编码坏了。
-            toast('高清直播暂未建立，已切换到兼容画面（可在顶栏「画面」切回 HLS）', 'ok');
+            // 第四十一轮：探测路径不重复弹 toast（失败会静默回到兼容画面并继续退避）
+            if (!state.probing) {
+                toast('高清直播暂未建立，已切换到兼容画面（稍后会自动尝试恢复高清）', 'ok');
+            }
+            state.probing = false;
             var c = findDevice(state.previewDid);
             if (c) { applyPreviewPlayback(state.previewDid, withToken(c.hlsUrl)); }
             return;
         }
         showPreviewHint(msg);
+    }
+
+    /* ==================== v2.3.1 第四十一轮：兼容画面自动回升 ====================
+       此前 forceCompat=true 后 previewWantsCompat() 永远返回 true——真机上摄像头休眠/
+       唤醒导致一次首片超时（18s），就永久卡在 2 帧/秒的兼容画面，再也无法回高清。
+       竞品（go2rtc/EasyNVR 类）的通用做法是失败不永久锁死：每次按浏览器能力重新协商、
+       允许重试。现在自动降级时登记 compatAuto，按退避（45s→90s→180s→封顶 6 分钟）
+       静默重试 HLS：探测用 15s 短看门狗，成功即回升高清；失败悄悄回到兼容画面并
+       继续退避。用户手动选「兼容画面」、或浏览器既无原生 HLS 又无 HEVC 解码时不重试。 */
+    var HLS_PROBE_BASE_MS = 45000;
+    var HLS_PROBE_WATCHDOG_MS = 15000;
+
+    function markAutoCompat() {
+        state.forceCompat = true;
+        state.compatAuto = true;
+        scheduleHlsProbe();
+    }
+
+    /** 浏览器既无原生 HLS 又无 HEVC 解码时，重试必然失败，不安排探测。 */
+    function hlsProbeCapable() {
+        return nativeHlsSupported() || hevcDecodeSupported();
+    }
+
+    function stopHlsProbe() {
+        if (state.probeTimer) { clearTimeout(state.probeTimer); state.probeTimer = null; }
+    }
+
+    function resetHlsProbe() {
+        stopHlsProbe();
+        state.compatAuto = false;
+        state.probing = false;
+        state.probeBackoff = 0;
+    }
+
+    function scheduleHlsProbe() {
+        stopHlsProbe();
+        if (!state.compatAuto || !state.previewDid || $('previewModal').hidden) { return; }
+        if (!hlsProbeCapable()) { return; }
+        var wait = Math.min(HLS_PROBE_BASE_MS * Math.pow(2, Math.min(state.probeBackoff, 3)), 360000);
+        state.probeTimer = setTimeout(tryHlsRecovery, wait);
+    }
+
+    function tryHlsRecovery() {
+        stopHlsProbe();
+        var mode = $('previewMode') ? ($('previewMode').value || 'auto') : 'auto';
+        if (mode !== 'auto' || !state.compatAuto || !state.previewDid || $('previewModal').hidden) { return; }
+        if (document.hidden) { scheduleHlsProbe(); return; } // 页面在后台：推迟，避免白白建立 HLS 订阅
+        state.probeBackoff++;
+        state.probing = true;
+        // 临时解锁：previewWantsCompat() 才会重新选 HLS；失败经首帧看门狗重新登记
+        state.forceCompat = false;
+        var c = findDevice(state.previewDid);
+        if (!c) { state.probing = false; return; }
+        applyPreviewPlayback(state.previewDid, withToken(c.hlsUrl), HLS_PROBE_WATCHDOG_MS);
     }
 
     /* ==================== v1.2.8 PTZ 临时跟手画面 ====================
@@ -4082,6 +4145,7 @@
         cancelPtzCompat(); // 换设备 / 重开预览时清掉上一次的临时跟手状态
         state.previewDid = did;
         state.forceCompat = false;
+        resetHlsProbe(); // 第四十一轮：重开预览清掉上一次的自动回升登记
         state.recoveredOnce = false;
         $('previewTitle').textContent = '实时预览 · ' + c.name;
         $('previewRtsp').textContent = c.rtspUrl;
@@ -4103,7 +4167,7 @@
      * 按当前「画面」选择重建播放：兼容画面（JPEG 帧）或 HLS（含诊断与看门狗）。
      * 切换模式、自动降级时都走这里，保证两种通道不会同时占用播放器。
      */
-    function applyPreviewPlayback(did, url) {
+    function applyPreviewPlayback(did, url, firstFrameWatchdogMs) {
         stopPreviewWatchdog();
         stopCompatMode();
         stopLiveRoll(); // v2.3.1 第二十五轮：切兼容画面/换设备时停掉旧滚动会话
@@ -4147,23 +4211,29 @@
         }
 
         // 看门狗：预热攒片 + 首片加载后，26s 内仍未解码出画面则分类诊断或自动降级
+        // （第四十一轮：兼容画面回升探测路径用 15s 短看门狗，失败尽快回到兼容画面）
         clearWatch();
         state.previewWatch = setTimeout(function () {
             state.previewWatch = null;
             if ($('previewModal').hidden) return;
             if (!video.videoWidth || video.readyState < 2) {
                 if (state.hls) { try { state.hls.destroy(); } catch (e) {} state.hls = null; }
-                // v1.2.3：自动模式下首帧迟迟不出，也降级到兼容画面（只降一次，避免来回抖动）
+                // v1.2.3：自动模式下首帧迟迟不出，也降级到兼容画面（避免来回抖动由退避探测保证）
                 if (($('previewMode').value || 'auto') === 'auto' && !state.forceCompat) {
-                    state.forceCompat = true;
-                    toast('HLS 迟迟未出画面，已切换到兼容画面', 'ok');
+                    markAutoCompat();
+                    if (!state.probing) { toast('HLS 迟迟未出画面，已切换到兼容画面', 'ok'); }
+                    state.probing = false;
                     applyPreviewPlayback(did, url);
                     return;
                 }
                 diagnoseFirstFrame('超时未出画面');
             }
-        }, 26000);
-        video.addEventListener('loadeddata', clearWatch, { once: true });
+        }, firstFrameWatchdogMs || 26000);
+        video.addEventListener('loadeddata', function () {
+            clearWatch();
+            // 第四十一轮：探测成功（或任意 HLS 成功出画）——解除回升登记，退避归零
+            if (state.probing || state.compatAuto) { resetHlsProbe(); }
+        }, { once: true });
         video.addEventListener('playing', clearWatch, { once: true });
         video.addEventListener('error', function () {
             if (!$('previewModal').hidden && !video.videoWidth) diagnoseFirstFrame('播放出错');
@@ -4214,6 +4284,7 @@
         cancelPtzCompat();
         state.previewDid = null;
         state.forceCompat = false;
+        resetHlsProbe(); // 第四十一轮：预览关闭，回升探测一并停止
         stopCompatMode();
         resetLiveShareUi();
         state.ptzSeq++;            // 作废在途的云台应答轮询
@@ -6837,23 +6908,17 @@
                     }
                     toast('回放视频加载失败（code=' + code + '），点时间轴其他区段重试', 'err');
                 });
-                // v2.3.1 第三十八轮：主动退回内联（用户要求回放不进系统全屏）。
-                // 配合 muted + MMS srcObject（非直链）三重保障；此前「无限退出重播」曾
-                // 在飞牛 WKWebView 死循环，故限一次主动退出，之后接受系统播放器兜底。
+                // v2.3.1 第四十轮：撤销第三十八轮引入的「主动退出全屏」——真机日志实锤它在
+                // 25s 内触发 webkitbegin/endfullscreen 反复 8 次：退出→end 里 play()→又进全屏
+                // →再退出……死循环，比直接全屏更糟。现在与预览同策略：进入系统全屏后「接受」，
+                // 绝不主动退出、绝不在 end 后自动 play()。默认静音由 pbVideo/pbVideoB 的 muted
+                // 属性保证（系统播放器继承），用户点「🔊 声音开」才出声。
                 el.addEventListener('webkitbeginfullscreen', function () {
-                    reportClientDiag('ios_fs_begin', 'pb：回放进入系统全屏');
-                    var pbState = state.pb;
-                    if (!pbState.fsExitTried) {
-                        pbState.fsExitTried = true;
-                        var exit = document.webkitExitFullscreen || document.exitFullscreen;
-                        try { if (exit) { var fp = exit.call(document); if (fp && fp.catch) { fp.catch(function () {}); } } } catch (e) { /* 忽略 */ }
-                        setTimeout(function () { pbState.fsExitTried = false; }, 1500);
-                    }
+                    reportClientDiag('ios_fs_begin', 'pb：回放进入系统全屏（接受系统播放器，不主动退出）');
                 });
                 el.addEventListener('webkitendfullscreen', function () {
                     reportClientDiag('ios_fs_end', 'pb：系统全屏结束');
-                    if (!el.src || !el.paused) { return; }
-                    var p = el.play(); if (p && p.catch) { p.catch(function () { /* 忽略 */ }); }
+                    // 不自动 play()：系统播放器关闭后保持暂停，由用户显式点播放，避免死循环。
                 });
             }
             bindPbVideo($('pbVideo'));
@@ -7193,6 +7258,7 @@
         $('previewMode').addEventListener('change', function () {
             cancelPtzCompat(); // 用户手动选模式后，不再自动回切，避免抢占用户选择
             state.forceCompat = false;
+            resetHlsProbe(); // 第四十一轮：用户手动接管模式，取消自动回升（选回「自动」即重新协商）
             var did = state.previewDid;
             if (!did) { return; }
             var c = findDevice(did);
