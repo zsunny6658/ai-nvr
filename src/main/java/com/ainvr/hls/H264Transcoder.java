@@ -180,6 +180,15 @@ public final class H264Transcoder implements AutoCloseable {
         AVDictionary opt = new AVDictionary();
         av_dict_set(opt, "preset", "ultrafast", 0);
         av_dict_set(opt, "tune", "zerolatency", 0);
+        // v2.3.1 第三十九轮根治「预览一直兼容画面」：libx264 默认 keyint=250（@15fps≈16s），
+        // IDR 极稀疏。上游重连后 HlsSink.waitKey=true 要等 IDR 续接 fMP4 时间轴，等一个
+        // 稀疏 IDR 会让分片停滞 → liveChunk 超时 → live:false → 降级兼容画面。
+        // 源 HEVC 实测约每 1.2s 一个 IDR；这里把 g 设到 1s（15 帧），让转码后 IDR 频率
+        // 与源接近，waitKey 最多等 1s。sc_threshold=0 禁场景切换乱插/漏插关键帧。
+        // gop 变密的码率代价由 ultrafast+640x360 的小分辨率吸收，NAS CPU 仍可控。
+        av_dict_set(opt, "g", "15", 0);
+        av_dict_set(opt, "keyint_min", "15", 0);
+        av_dict_set(opt, "sc_threshold", "0", 0);
         int rc = avcodec_open2(enc, avcodec_find_encoder(AV_CODEC_ID_H264), opt);
         av_dict_free(opt);
         if (rc < 0) {

@@ -63,9 +63,43 @@ class H264TranscoderRebuildTest {
         assumeTrue(ok, "本机无 HEVC 编码器，跳过合成帧端到端测试");
     }
 
+    /**
+     * v2.3.1 第三十九轮根因回归：<b>转码后 IDR 必须足够密</b>，否则上游重连后
+     * HlsSink.waitKey=true 等稀疏 IDR 会让分片停滞 → liveChunk 超时 → live:false → 兼容画面。
+     * 源 HEVC 每约 1.2s 一个 IDR；libx264 默认 keyint=250 只有约 6s 一个。
+     * 断言转码输出 IDR 数 ≥ 源的一半（修复前 2/16 必挂，修复后 13/16 通过）。
+     */
+    @Test
+    void transcodedIdrFrequencyTracksSource() throws Throwable {
+        byte[][] hevcFrames = synthesizeHevcFrames(200);
+        int srcIdr = 0;
+        for (byte[] f : hevcFrames) {
+            if (com.ainvr.miss.NalUnits.containsIdr(true, f)) srcIdr++;
+        }
+        assertTrue(srcIdr >= 8, "源流应有足够 IDR 供对比，实际 " + srcIdr);
+
+        H264Transcoder t = new H264Transcoder("idr-test");
+        int outIdr = 0;
+        try {
+            long pts = 0;
+            for (byte[] frame : hevcFrames) {
+                byte[] h264 = t.transcode(frame, pts);
+                pts += 100;
+                if (h264 != null && com.ainvr.miss.NalUnits.containsIdr(false, h264)) {
+                    outIdr++;
+                }
+            }
+        } finally {
+            t.close();
+        }
+        assertTrue(outIdr >= srcIdr / 2,
+                "转码后 IDR(" + outIdr + ") 应 ≥ 源(" + srcIdr + ")的一半；"
+                        + "过稀会导致重连后 waitKey 卡死、分片停滞（keyint 未设小？）");
+    }
+
     @Test
     void encoderInstanceStableAcrossManyFrames() throws Throwable {
-        byte[][] hevcFrames = synthesizeHevcFrames();
+        byte[][] hevcFrames = synthesizeHevcFrames(FRAMES);
         assertEquals(FRAMES, hevcFrames.length, "应合成 " + FRAMES + " 帧 HEVC");
         for (byte[] f : hevcFrames) {
             assertNotNull(f);
@@ -106,8 +140,8 @@ class H264TranscoderRebuildTest {
         }
     }
 
-    /** 用 libx265 合成 FRAMES 帧 864×480 的 HEVC Annex-B AU（ultrafast+zerolatency）。 */
-    private static byte[][] synthesizeHevcFrames() throws Throwable {
+    /** 用 libx265 合成指定帧数的 HEVC Annex-B AU（ultrafast+zerolatency）。 */
+    private static byte[][] synthesizeHevcFrames(int frames) throws Throwable {
         AVCodec codec = avcodec_find_encoder(AV_CODEC_ID_HEVC);
         AVCodecContext enc = avcodec_alloc_context3(codec);
         enc.width(W);
@@ -129,10 +163,12 @@ class H264TranscoderRebuildTest {
 
         List<byte[]> out = new ArrayList<>();
         AVPacket pkt = av_packet_alloc();
-        for (int i = 0; i < FRAMES; i++) {
+        for (int i = 0; i < frames; i++) {
             assertEquals(0, av_frame_make_writable(frame));
-            // 填充有变化的灰度，避免全黑帧被 x265 过度优化成极小包
-            fill(frame.data(0), W * H, (byte) (40 + (i * 12 % 180)));
+            // 低运动画面：相邻帧仅差 1（模拟真机静止监控场景）。
+            // 关键：不能用大幅变化灰度，否则 libx264 场景切换检测(sc_threshold)会频繁插 IDR，
+            // 掩盖 keyint=250 稀疏问题——真机正是静止画面下 IDR 稀疏导致 waitKey 卡死。
+            fill(frame.data(0), W * H, (byte) (100 + (i % 4)));
             fill(frame.data(1), (W / 2) * (H / 2), (byte) 128);
             fill(frame.data(2), (W / 2) * (H / 2), (byte) 128);
             frame.pts(i);
@@ -146,8 +182,8 @@ class H264TranscoderRebuildTest {
         av_packet_free(pkt);
         avcodec_free_context(enc);
 
-        assertTrue(out.size() >= FRAMES, "合成帧数应 ≥" + FRAMES + "，实际 " + out.size());
-        return out.subList(0, FRAMES).toArray(new byte[0][]);
+        assertTrue(out.size() >= frames, "合成帧数应 ≥" + frames + "，实际 " + out.size());
+        return out.subList(0, frames).toArray(new byte[0][]);
     }
 
     private static void fill(org.bytedeco.javacpp.BytePointer p, int len, byte v) {

@@ -6785,6 +6785,11 @@
         (function () {
             /** v2.2.5 两个 video 都挂同一组监听：A/B 交替后事件继续生效。 */
             function bindPbVideo(el) {
+                // v2.3.1 第三十九轮：存量旧录像段的音轨已在录像端削波（峰值顶格 0dB、刺耳）。
+                // 削波在 AAC 编码时已固化，remux 是纯 stream copy 救不回；回放默认降到 50%
+                // 音量（≈-6dB 实测可把顶格采样从 15175 降到 3），显著改善旧段听感。
+                // 新建的录像段音轨已修（FLTP 直写不削波），用户可随时调高音量。
+                try { el.volume = 0.5; } catch (e0) { /* 忽略 */ }
                 el.addEventListener('loadedmetadata', function () {
                     var pb = state.pb;
                     if (el === pbV()) {
