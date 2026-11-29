@@ -291,7 +291,9 @@ public final class CameraStream {
                 }
                 log.info("[{}] 上游已连接并开始推流（generation={}，{}，建连耗时 {}ms）",
                         did, gen, client.protocol(), openMs);
-                backoffIndex = 0;
+                // v2.3.1 第三十六轮：退避不再因「建连成功」清零。休眠/被占用设备会接受
+                // CS2 会话却不吐媒体，若此处清零，每轮都从最低退避重试 → 15s 重连风暴。
+                // 改为收到真正的视频首帧才清零（见下方 pkt.isVideo() 分支）。
                 healthy = false;
 
                 while (running) {
@@ -299,13 +301,18 @@ public final class CameraStream {
                     if (pkt == null) {
                         continue;
                     }
-                    if (!gotFrame) {
+                    lastFrameAt = System.currentTimeMillis();
+                    // v2.3.1 第三十六轮：只有「视频包」才算真正出流。休眠设备偶尔吐的
+                    // 保活/音频包不能算首帧，否则 gotFrame=true 会把连续无帧计数清零、
+                    // 退避永远归零，形成 15 秒一轮的重连风暴并拖垮整机预览。
+                    if (pkt.isVideo() && !gotFrame) {
                         healthy = true;
+                        backoffIndex = 0;
+                        opener.noteFrame();
                         log.info("[{}] 首帧已到达，上游链路健康（generation={}，建连到首帧 {}ms）",
                                 did, gen, System.currentTimeMillis() - openStartMs);
+                        gotFrame = true;
                     }
-                    gotFrame = true;
-                    lastFrameAt = System.currentTimeMillis();
                     synchronized (deliverLock) {
                         if (pkt.isVideo()) {
                             cacheGop(pkt);

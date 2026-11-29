@@ -39,7 +39,10 @@ public class MiotSleepService {
 
     private static final Logger log = LoggerFactory.getLogger(MiotSleepService.class);
 
-    private static final int INTERVAL_SEC = 90;
+    // v2.3.1 第三十六轮：90s→25s。原周期下设备物理休眠后，闸门最长滞后 90s 才生效，
+    // 期间「接受会话却不出流」触发 15s 重连风暴、拖垮整机预览（用户实测延迟 200s）。
+    // 25s 把滞后窗口压到一次卡顿可接受的范围；prop/get 是轻量云端读，开销可控。
+    private static final int INTERVAL_SEC = 25;
     /** /miotspec/prop/* 的成功业务码；非 0（如 -4006 固件不支持）按未知处理。 */
     private static final int CODE_OK = 0;
 
