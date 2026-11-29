@@ -5648,9 +5648,15 @@
                     p.catch(function (err) {
                         try { console.warn('[PB] 续播被拒：' + (err && err.name || err)); } catch (e1) { /* 忽略 */ }
                         setTimeout(function () {
+                            // v2.3.1 第三十五轮：视频源本身加载失败（如未封段 code=4）时，
+                            // error 事件已给出准确提示，别再叠加「未自动续播」误导用户。
+                            if (v.error) { return; }
                             var p2 = v.play();
                             if (p2 && p2.catch) {
-                                p2.catch(function () { toast('回放未自动续播，点一下画面即可继续', 'err'); });
+                                p2.catch(function () {
+                                    if (v.error) { return; }
+                                    toast('回放未自动续播，点一下画面即可继续', 'err');
+                                });
                             }
                         }, 300);
                     });
@@ -5705,9 +5711,17 @@
             // v2.3.1 起始点再前移：进回放从「上一段末尾 30 秒」起播，跨过换段边界
             // 无缝连续播到最新（原先只从最后一段末尾前 15 秒起，起点到不了前一段）；
             // 只有一段时从段首起播。loadSeg 内部会自动起播。
-            if (pb.segs.length >= 2) {
-                var prev = pb.segs[pb.segs.length - 2];
-                loadSeg(pb.segs.length - 2, Math.max(0, prev.durMs / 1000 - 30));
+            // v2.3.1 第三十五轮：跳过「录制中未封段」——半成品 fMP4 在手机 WebView
+            // 里加载必报 MEDIA_ERR_SRC_NOT_SUPPORTED(code=4)，且服务端无法 remux 未封段。
+            // 从后往前找第一个已封段作为起播点；若全是录制中，才退到第一段。
+            var last = pb.segs.length - 1;
+            var pick = last;
+            while (pick > 0 && pb.segs[pick].recording) { pick--; }
+            if (pb.segs[pick].recording) {
+                loadSeg(pick, 0); // 只有一段且仍在录制：从段首起播（尽力而为）
+            } else if (pick >= 1) {
+                var prev = pb.segs[pick - 1];
+                loadSeg(pick - 1, Math.max(0, prev.durMs / 1000 - 30));
             } else {
                 loadSeg(0, 0);
             }
@@ -6794,6 +6808,14 @@
                     if (!el.src) return;
                     var code = el.error ? el.error.code : 0;
                     reportClientDiag('pb_error', 'code=' + code + ' seg=' + (el.dataset.srcName || '?'));
+                    // v2.3.1 第三十五轮：录制中的未封段是半成品 fMP4，手机 WebView 加载必报
+                    // code=4，服务端 remux 也救不了（FFmpeg open_input 必失败）。此时不再
+                    // 发起无效 remux，明确提示并引导看已封段/实时预览。
+                    var seg = pb.segs && pb.segs[pb.idx];
+                    if (code === 4 && seg && seg.recording) {
+                        toast('该段正在录制、尚未封装完成，暂不能回放；已封段可正常回放，实时画面请用“实时预览”', 'err');
+                        return;
+                    }
                     if (code === 4 && el.dataset.srcName && !el.dataset.remuxTried) {
                         el.dataset.remuxTried = '1';
                         toast('该段正在转换为 iPhone 兼容格式…', '');

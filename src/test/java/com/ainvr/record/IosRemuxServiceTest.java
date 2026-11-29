@@ -1,7 +1,9 @@
 package com.ainvr.record;
 
+import com.ainvr.web.service.RecordingService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -9,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -50,5 +53,15 @@ class IosRemuxServiceTest {
                 "ftypiso5....moov...trak.stsd....avc1" + nul + "avcC....moofmdat")));
         assertFalse(svc.needsRemux(write("d.mp4", "gibberish without any box structure")));
         assertFalse(svc.needsRemux(new File(tmp, "missing.mp4")));
+    }
+
+    @Test
+    void writingSegmentSkipsRemuxEvenWhenForced() throws Exception {
+        // 正在写入的未封段：即便前端带 remux=1，服务端也应返回原文件，不做无效转封装
+        RecordingService rec = Mockito.mock(RecordingService.class);
+        Mockito.when(rec.isSegmentWriting("writing.mp4")).thenReturn(true);
+        IosRemuxService svc = new IosRemuxService(rec);
+        File src = write("writing.mp4", "ftypiso5....moov...trak.stsd....hev1...moofmdat");
+        assertSame(src, svc.playable(src, true), "未封段不应被 remux");
     }
 }

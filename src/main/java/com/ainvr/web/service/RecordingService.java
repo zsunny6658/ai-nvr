@@ -250,6 +250,19 @@ public class RecordingService {
         return active.containsKey(did);
     }
 
+    /** 该分段是否正在写入（尚未封段）：供回放 compat 层跳过对半成品 fMP4 的无效 remux。 */
+    public boolean isSegmentWriting(String name) {
+        if (name == null) {
+            return false;
+        }
+        for (RecordingSink sink : active.values()) {
+            if (name.equals(sink.currentSegmentName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Map<String, Object> start(String did, Long segmentSec) {
         if (active.containsKey(did)) {
             throw ApiException.conflict("该摄像头已在录像中");

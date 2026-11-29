@@ -70,6 +70,13 @@ public class IosRemuxService {
         if (src == null || !src.isFile()) {
             return src;
         }
+        // v2.3.1 第三十五轮：正在写入的未封段是半成品 fMP4，FFmpeg open_input 必失败
+        // （rc=-1094995529），remux 毫无意义且刷错误日志。直接返回原文件——前端已改为
+        // 对录制中段不再请求 remux，这里是服务端双保险。
+        if (recordings != null && recordings.isSegmentWriting(src.getName())) {
+            log.debug("跳过未封段转封装：{}", src.getName());
+            return src;
+        }
         if (!force && !needsRemux(src)) {
             return src;
         }
