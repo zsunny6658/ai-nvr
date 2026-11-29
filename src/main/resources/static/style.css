@@ -783,6 +783,7 @@ button.net.sleep:hover { filter: brightness(1.15); }
     background: var(--chip-bg); color: var(--muted); margin-left: 6px; }
 .q-state.ok { background: var(--ok-bg); color: var(--green); }
 .q-state.bad { background: var(--danger-bg); color: var(--red); }
+.q-advice { color: var(--accent, var(--green)); }
 .q-empty { font-size: 13px; color: var(--muted); padding: 8px 0; }
 
 /* ============ 预览控制台（两种主题下均保持深色，与画面黑底衔接） ============ */

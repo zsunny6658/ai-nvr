@@ -2149,7 +2149,9 @@
             return '<div class="q-row"><div>' +
                 '<div class="q-name">' + noTag + esc(d.name || d.did) + lensTag + reach + stream + moveBtns + '</div>' +
                 '<div class="q-meta">' + esc(d.did) + ' · ' + esc(d.model)
-                + ' · 型号默认档位 ' + esc(d.modelDefault) + '</div>' +
+                + ' · 型号默认档位 ' + esc(d.modelDefault)
+                + (d.recommended ? ' · <span class="q-advice">建议 ' + esc(d.recommended === '1' ? '标清 SD' : d.recommended === '2' ? '高清 HD(约1k)' : d.recommended === '3' ? '超清' : d.recommended)
+                    + '：' + esc(d.recommendReason || '') + '</span>' : '') + '</div>' +
                 '</div><div class="set-edit">' + lensSel + sel +
                 '<button class="btn primary" type="button" data-q-save="' + esc(d.did) + '">应用</button>' +
                 '</div></div>';
@@ -2332,7 +2334,9 @@
                     + '>' + esc(o.label) + '</option>';
             }).join('');
             $('previewPtzMode').value = c.mode || 'auto';
-            setPtzStatus('型号 ' + esc(c.model) + ' · 默认档位 ' + esc(c.modelDefault)
+            setPtzStatus('型号 ' + esc(c.model)
+                + (c.recommended ? ' · 建议画质 ' + esc(c.recommended === '1' ? '标清 SD' : c.recommended === '2' ? '高清 HD(约1k)' : c.recommended === '3' ? '超清' : c.recommended)
+                    + '（' + esc(c.recommendReason || '') + '）' : '')
                 + ' · ' + esc(c.sessionHealthy ? '取流正常' : (c.streamState || '未取流'))
                 + ' · 推荐云台格式 ' + esc(c.recommendedMode || 'direction')
                 + '；点方向键后会自动追到最新画面。');

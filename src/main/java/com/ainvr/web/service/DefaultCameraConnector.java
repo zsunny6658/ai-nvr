@@ -22,13 +22,16 @@ public class DefaultCameraConnector implements CameraConnector {
     private final SessionHolder sessionHolder;
     private final DeviceCatalog catalog;
     private final AppSettingsStore settingsStore;
+    private final QualityAdvisor qualityAdvisor;
 
     public DefaultCameraConnector(SessionStore sessionStore, SessionHolder sessionHolder,
-                                  DeviceCatalog catalog, AppSettingsStore settingsStore) {
+                                  DeviceCatalog catalog, AppSettingsStore settingsStore,
+                                  QualityAdvisor qualityAdvisor) {
         this.sessionStore = sessionStore;
         this.sessionHolder = sessionHolder;
         this.catalog = catalog;
         this.settingsStore = settingsStore;
+        this.qualityAdvisor = qualityAdvisor;
     }
 
     @Override
@@ -46,8 +49,18 @@ public class DefaultCameraConnector implements CameraConnector {
         // 注意必须解析回真实设备（CloudMissOpener 用其 did/localip 建立云端会话）。
         Supplier<CameraDevice> freshDevice = () ->
                 catalog.find(baseDid).orElseGet(() -> withBaseDid(device));
-        // 档位从 Web 设置动态读取，保存后立即重连即可生效
-        Supplier<String> quality = () -> settingsStore.qualityFor(baseDid);
+        // 档位从 Web 设置动态读取，保存后立即重连即可生效。
+        // v2.3.1 第三十四轮：档位 0（旧标签「自适应」）实际是 videoquality:0=设备最高码流，
+        // 是 3 路 2K/4K 丢包/延迟的元凶。用户语义上把它当「省资源」，故 0 与未设置都改走
+        // 智能建议（按 CPU/并发/局域网取 SD 或约 1k 的 HD）；仅显式 1/2/3 才固定。
+        Supplier<String> quality = () -> {
+            String configured = settingsStore.qualityFor(baseDid);
+            if (configured == null || configured.isBlank() || "default".equalsIgnoreCase(configured)
+                    || "0".equals(configured) || "auto".equalsIgnoreCase(configured)) {
+                return qualityAdvisor.recommend(baseDid, device.model());
+            }
+            return configured;
+        };
         return new CloudMissOpener(sessionStore, sessionHolder.ref(), freshDevice, channel, quality, "1");
     }
 

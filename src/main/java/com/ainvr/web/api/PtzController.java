@@ -9,6 +9,7 @@ import com.ainvr.store.AppSettingsStore;
 import com.ainvr.web.service.DeviceCatalog;
 import com.ainvr.web.service.DeviceProbe;
 import com.ainvr.web.service.MiotPresetService;
+import com.ainvr.web.service.QualityAdvisor;
 import com.ainvr.web.service.MotionDetector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -44,11 +45,11 @@ public class PtzController {
 
     /** 与设置页一致的清晰度档位，供预览窗口就地切换。 */
     private static final List<Map<String, String>> QUALITY_OPTIONS = List.of(
-            Map.of("value", "default", "label", "自动（按型号）"),
-            Map.of("value", "0", "label", "自适应"),
-            Map.of("value", "1", "label", "标清 SD"),
-            Map.of("value", "2", "label", "高清 HD"),
-            Map.of("value", "3", "label", "超清"));
+            Map.of("value", "default", "label", "智能推荐（按性能与网络，约 1k）"),
+            Map.of("value", "1", "label", "标清 SD（最流畅）"),
+            Map.of("value", "2", "label", "高清 HD（约 1k）"),
+            Map.of("value", "3", "label", "超清（码流高）"),
+            Map.of("value", "0", "label", "设备自适应（最高码流，不推荐）"));
 
     private static final List<Map<String, String>> MODE_OPTIONS = List.of(
             Map.of("value", "auto", "label", "自动（按型号）"),
@@ -148,9 +149,16 @@ public class PtzController {
         m.put("mode", settingsStore.ptzMode());
         m.put("recommendedMode", MissCommands.motorModeFor(c.model()));
         m.put("modeOptions", MODE_OPTIONS);
-        m.put("quality", configured == null ? "default" : configured);
+        boolean autoQuality = configured == null || configured.isBlank()
+                || "default".equalsIgnoreCase(configured) || "0".equals(configured)
+                || "auto".equalsIgnoreCase(configured);
+        m.put("quality", autoQuality ? "default" : configured);
         m.put("qualityOptions", QUALITY_OPTIONS);
         m.put("modelDefault", MissCommands.defaultQuality(c.model()));
+        // v2.3.1 第三十四轮：预览窗口就地展示智能建议档位与理由
+        QualityAdvisor.Advice advice = new QualityAdvisor(deviceProbe, hub).advise(did, c.model());
+        m.put("recommended", advice.quality());
+        m.put("recommendReason", advice.reason());
         m.put("sessionHealthy", hub.isHealthy(did));
         m.put("streamState", hub.isHealthy(did) ? "有画面"
                 : (hub.activeDids().contains(did) ? "连接中" : "未取流"));

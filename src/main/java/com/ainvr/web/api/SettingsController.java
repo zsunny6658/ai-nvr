@@ -14,6 +14,7 @@ import com.ainvr.web.service.AiDetectService;
 import com.ainvr.web.service.DeviceCatalog;
 import com.ainvr.web.service.DeviceProbe;
 import com.ainvr.web.service.HlsService;
+import com.ainvr.web.service.QualityAdvisor;
 import com.ainvr.web.service.HaMqttService;
 import com.ainvr.web.service.RecordingService;
 import com.ainvr.web.service.ShareEventService;
@@ -227,12 +228,13 @@ public class SettingsController {
     private Map<String, Object> qualityInfo() {
         Map<String, Object> q = new LinkedHashMap<>();
         q.put("options", List.of(
-                Map.of("value", "default", "label", "自动（按型号，失败自动降级）"),
-                Map.of("value", "0", "label", "自适应（由设备决定）"),
-                Map.of("value", "1", "label", "标清 SD"),
-                Map.of("value", "2", "label", "高清 HD"),
-                Map.of("value", "3", "label", "超清（仅部分机型）")));
+                Map.of("value", "default", "label", "智能推荐（按设备性能与网络，约 1k）"),
+                Map.of("value", "1", "label", "标清 SD（最流畅，弱机/多路推荐）"),
+                Map.of("value", "2", "label", "高清 HD（约 1k，默认推荐）"),
+                Map.of("value", "3", "label", "超清（码流高，性能足再选）"),
+                Map.of("value", "0", "label", "设备自适应（最高码流，可能导致卡顿，不推荐）")));
         q.put("ptzMode", settingsStore.ptzMode());
+        QualityAdvisor advisor = new QualityAdvisor(deviceProbe, streamHub);
         List<Map<String, Object>> list = new ArrayList<>();
         for (CameraDevice c : catalog.all()) {
             try {
@@ -242,8 +244,16 @@ public class SettingsController {
                 d.put("name", c.name());
                 d.put("model", c.model());
                 d.put("online", c.online());
-                d.put("quality", configured == null ? "default" : configured);
+                // v2.3.1 第三十四轮：档位 0（旧「自适应」=设备最高码流）在运行时已改走智能建议，
+                // UI 同步显示为 default（智能推荐），避免用户以为自己选了「省资源」档。
+                boolean autoQuality = configured == null || configured.isBlank()
+                        || "default".equalsIgnoreCase(configured) || "0".equals(configured)
+                        || "auto".equalsIgnoreCase(configured);
+                d.put("quality", autoQuality ? "default" : configured);
                 d.put("modelDefault", MissCommands.defaultQuality(c.model()));
+                QualityAdvisor.Advice advice = advisor.advise(c.did(), c.model());
+                d.put("recommended", advice.quality());
+                d.put("recommendReason", advice.reason());
                 // 双摄第二镜头状态：secondary=true 表示这是 #2 虚拟条目本身（不显示开关）
                 boolean secondary = DualLens.isSecondary(c.did());
                 d.put("secondaryLens", secondary);
