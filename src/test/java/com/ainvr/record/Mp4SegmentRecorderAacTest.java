@@ -92,20 +92,20 @@ class Mp4SegmentRecorderAacTest {
     }
 
     /** 用 libopus 编码器把正弦 PCM 压成真实 Opus 包序列（20ms/包，与编码器默认帧长一致）。 */
-    private static byte[][] encodeOpusPackets() throws Throwable {
+    private static byte[][] encodeOpusPackets(int ch) throws Throwable {
         av_log_set_level(AV_LOG_ERROR);
         AVCodec codec = avcodec_find_encoder(AV_CODEC_ID_OPUS);
         assertNotNull(codec, "libopus 编码器应可用");
         AVCodecContext enc = avcodec_alloc_context3(codec);
         AVChannelLayout layout = new AVChannelLayout();
-        av_channel_layout_default(layout, CH);
+        av_channel_layout_default(layout, ch);
         enc.ch_layout(layout);
         enc.sample_rate(RATE);
         enc.sample_fmt(AV_SAMPLE_FMT_S16);
         enc.bit_rate(48_000);
         assertTrue(avcodec_open2(enc, codec, (AVDictionary) null) >= 0, "opus 编码器应能打开");
 
-        int frameSamples = enc.frame_size(); // libopus 默认 20ms = 960 样本
+        int frameSamples = enc.frame_size(); // libopus 默认 20ms = 960 样本（每声道）
         int totalSamples = RATE * FEED_MS / 1000;
         byte[][] out = new byte[(totalSamples + frameSamples - 1) / frameSamples][];
         AVFrame frame = av_frame_alloc();
@@ -121,7 +121,10 @@ class Mp4SegmentRecorderAacTest {
         while (produced < totalSamples) {
             for (int i = 0; i < frameSamples; i++) {
                 short s = (short) Math.round(Math.sin(2 * Math.PI * 440 * (phase + i) / RATE) * 9800);
-                frame.data(0).getPointer(i * 2L).putShort(s);
+                // S16 交错：双声道时左右声道都写同一正弦（幅度一致，便于峰值断言）
+                for (int c = 0; c < ch; c++) {
+                    frame.data(0).getPointer((long) (i * ch + c) * 2).putShort(s);
+                }
             }
             phase += frameSamples;
             frame.pts(produced);
@@ -162,12 +165,22 @@ class Mp4SegmentRecorderAacTest {
     }
 
     @Test
-    void audioTrackIsAacAndDecodable() throws Throwable {
-        byte[][] opusPackets = encodeOpusPackets();
+    void audioTrackIsAacAndDecodableMono() throws Throwable {
+        runAacEndToEnd(1);
+    }
+
+    /** v2.3.1 第三十八轮回归：真机录像音轨是 48k 双声道，削波 bug 在双声道下同样致命。 */
+    @Test
+    void audioTrackIsAacAndDecodableStereo() throws Throwable {
+        runAacEndToEnd(2);
+    }
+
+    private void runAacEndToEnd(int ch) throws Throwable {
+        byte[][] opusPackets = encodeOpusPackets(ch);
         assertTrue(opusPackets.length >= 100, "应有约 250 个 20ms Opus 包：实际 " + opusPackets.length);
 
         File dir = tempDir.toFile();
-        Mp4SegmentRecorder rec = new Mp4SegmentRecorder("cam1", dir, 60, false, CH);
+        Mp4SegmentRecorder rec = new Mp4SegmentRecorder("cam1-" + ch, dir, 60, false, ch);
         rec.start();
         // 视频 25fps×5s（40ms 步进）；音频 20ms/包同步推进，设备毫秒时间戳同源
         byte[] idr = idrAu();
