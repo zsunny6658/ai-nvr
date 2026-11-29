@@ -43,6 +43,13 @@ public class HlsService {
     /** 首片就绪等待上限：覆盖冷启动（建连+等 IDR+攒片），超时给 503 让播放器重试，绝不返回空 m3u8。 */
     private static final long FIRST_SEGMENT_TIMEOUT_MS = 20_000;
 
+    /**
+     * v2.3.1 第三十七轮：H.265→H.264 转码默认开启（手机 WebView 解不了 HEVC）。
+     * 可用 -Dinvr.hls.transcode264=false 一键回退到旧的 H.265 透传行为。
+     */
+    private static final boolean TRANSCODE_H264 =
+            !"false".equalsIgnoreCase(System.getProperty("invr.hls.transcode264", "true"));
+
     private final StreamHub hub;
     private final CameraConnector connector;
     private final DeviceCatalog catalog;
@@ -66,8 +73,8 @@ public class HlsService {
         this.hlsRoot = new File(props.getRecordingDir()).toPath().resolve("_hls");
         this.hlsRoot.toFile().mkdirs();
         startJanitor();
-        log.info("HLS(fMP4) 预览服务就绪（预热常驻={}，空闲 {}s 停止预览上游）",
-                effectivePrewarm(), effectiveIdleSec());
+        log.info("HLS(fMP4) 预览服务就绪（预热常驻={}，空闲 {}s 停止预览上游，H.264转码={}）",
+                effectivePrewarm(), effectiveIdleSec(), TRANSCODE_H264);
     }
 
     // ===================== 生效参数（Web 设置优先，否则配置默认） =====================
@@ -188,7 +195,8 @@ public class HlsService {
         return sinks.computeIfAbsent(did, d -> {
             File dir = hlsRoot.resolve(d).toFile();
             dir.mkdirs();
-            HlsSink sink = new HlsSink(d, dir, effectiveWindow(), effectiveTargetSec(), effectiveAudio());
+            HlsSink sink = new HlsSink(d, dir, effectiveWindow(), effectiveTargetSec(),
+                    effectiveAudio(), TRANSCODE_H264);
             hub.subscribe(d, device.model(), connector.openerFor(device), sink);
             log.info("摄像头 {} 开始 HLS(fMP4) 预览订阅", d);
             return sink;

@@ -115,6 +115,12 @@ public final class HlsSink implements StreamSink {
     private final int windowSize;
     private final long targetSec;
     private final AudioPipe audio;
+    /**
+     * v2.3.1 第三十七轮：H.265→H.264 转码器。手机飞牛 App WebView 解不了 HEVC，
+     * 透传 H.265 的 HLS 会报 MANIFEST_INCOMPATIBLE_CODECS_ERROR 降级兼容画面；
+     * 服务端转码成 avc1 后所有 WebView 都能原生播 HLS。null 表示保持旧透传行为。
+     */
+    private final H264Transcoder transcoder;
 
     private Muxer muxer;
     private boolean h265 = true;
@@ -139,12 +145,18 @@ public final class HlsSink implements StreamSink {
     private final AtomicLong videoPackets = new AtomicLong();
 
     public HlsSink(String did, File dir, int windowSize, long targetSec, boolean wantAudio) {
+        this(did, dir, windowSize, targetSec, wantAudio, false);
+    }
+
+    public HlsSink(String did, File dir, int windowSize, long targetSec,
+                   boolean wantAudio, boolean transcodeH264) {
         this.did = did;
         this.dir = dir;
         this.baseUrl = dir.getAbsolutePath().replace('\\', '/');
         this.windowSize = Math.max(3, windowSize);
         this.targetSec = targetSec;
         this.audio = new AudioPipe(wantAudio);
+        this.transcoder = transcodeH264 ? new H264Transcoder(did) : null;
         if (!dir.exists() && !dir.mkdirs()) {
             log.warn("[{}] HLS 目录创建失败：{}", did, dir.getAbsolutePath());
         }
@@ -164,6 +176,9 @@ public final class HlsSink implements StreamSink {
         currentGen = generation;
         // fMP4 muxer 保持连续；重连后丢弃非关键帧，等 Hub 从 GOP 侧载的下一个 IDR 再续帧
         waitKey = true;
+        if (transcoder != null) {
+            transcoder.reset();
+        }
         log.info("[{}] HLS 感知上游重连，等待新 IDR 续接 fMP4 时间轴", did);
     }
 
@@ -188,6 +203,18 @@ public final class HlsSink implements StreamSink {
         long outMs = normalize(pkt.timestampMs());
         byte[] au = pkt.payload();
 
+        // v2.3.1 第三十七轮：H.265 且启用转码时先在服务端转成 H.264(avc1)。
+        // 转码后所有帧统一按 H.264 处理（含参数集提取/IDR 判定），避免 muxer codec 不一致。
+        // 转码失败（无原生库/解码异常）时跳过该帧等下一帧，绝不把 H.265 帧喂给 H.264 muxer。
+        if (h265 && transcoder != null) {
+            byte[] converted = transcoder.transcode(au, outMs);
+            if (converted == null) {
+                return;
+            }
+            au = converted;
+            h265 = false;
+        }
+
         // 提取 Annex-B 参数集（VPS/SPS/PPS 带起始码拼接）作为 extradata，并解析分辨率。
         // HLS(fMP4) 的 movenc 见到“以起始码开头的 Annex-B extradata”会自动挂 hevc_mp4 / avc
         // bitstream filter：把每个 packet 的 Annex-B 帧转成 AVCC、把参数集生成 hvcC/avcC 写入
@@ -198,6 +225,12 @@ public final class HlsSink implements StreamSink {
             pendingConfig = cfg;
             if (h265) {
                 int[] dim = VideoConfig.parseHevcDimensionsFromAu(au);
+                if (dim != null) {
+                    pendingDim = dim;
+                }
+            } else if (transcoder != null) {
+                // 转码路径：H.264 分辨率从编码器实际输出取（原 HEVC 分辨率是错的）
+                int[] dim = transcoder.outputDim();
                 if (dim != null) {
                     pendingDim = dim;
                 }
@@ -358,6 +391,9 @@ public final class HlsSink implements StreamSink {
         if (muxer != null) {
             muxer.close();
             muxer = null;
+        }
+        if (transcoder != null) {
+            transcoder.close();
         }
         audio.close();
     }
