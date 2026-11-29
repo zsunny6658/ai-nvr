@@ -3793,8 +3793,15 @@
     }
 
     function pickMmsMime(MMS) {
-        var mimes = ['video/mp4; codecs="hvc1.1.6.L93.B0,mp4a.40.2"',
+        // v2.3.1 第三十八轮：录像段实测为 HEVC Main@Level 5.0（ffprobe level=150 → L150），
+        // 旧列表只有 L93(3.1)/L153(5.1)，MMS.isTypeSupported 对实际 L150 返回 false →
+        // mountVodMms 放弃 → 回退直链 v.src → iOS AVPlayer 接管系统全屏 + 非静音禁止自动播放。
+        // 补上 L150 与常见 level；末尾追加不带 level 的宽松写法兜底。
+        var mimes = ['video/mp4; codecs="hvc1.1.6.L150.B0,mp4a.40.2"',
+            'video/mp4; codecs="hvc1.1.6.L120.B0,mp4a.40.2"',
+            'video/mp4; codecs="hvc1.1.6.L93.B0,mp4a.40.2"',
             'video/mp4; codecs="hvc1.1.6.L153.B0,mp4a.40.2"',
+            'video/mp4; codecs="hvc1,mp4a.40.2"',
             'video/mp4; codecs="avc1.640029,mp4a.40.2"'];
         for (var i = 0; i < mimes.length; i++) {
             if (MMS.isTypeSupported(mimes[i])) { return mimes[i]; }
@@ -6825,10 +6832,18 @@
                     }
                     toast('回放视频加载失败（code=' + code + '），点时间轴其他区段重试', 'err');
                 });
-                // v2.3.1 第二十三轮：与预览同策略——接受系统播放器（有画面有控制条），
-                // 退出全屏后恢复内联播放一次；不再「退出+补刀」对抗（真机实锤死循环）。
+                // v2.3.1 第三十八轮：主动退回内联（用户要求回放不进系统全屏）。
+                // 配合 muted + MMS srcObject（非直链）三重保障；此前「无限退出重播」曾
+                // 在飞牛 WKWebView 死循环，故限一次主动退出，之后接受系统播放器兜底。
                 el.addEventListener('webkitbeginfullscreen', function () {
-                    reportClientDiag('ios_fs_begin', 'pb：回放进入系统全屏（接受系统播放器）');
+                    reportClientDiag('ios_fs_begin', 'pb：回放进入系统全屏');
+                    var pbState = state.pb;
+                    if (!pbState.fsExitTried) {
+                        pbState.fsExitTried = true;
+                        var exit = document.webkitExitFullscreen || document.exitFullscreen;
+                        try { if (exit) { var fp = exit.call(document); if (fp && fp.catch) { fp.catch(function () {}); } } } catch (e) { /* 忽略 */ }
+                        setTimeout(function () { pbState.fsExitTried = false; }, 1500);
+                    }
                 });
                 el.addEventListener('webkitendfullscreen', function () {
                     reportClientDiag('ios_fs_end', 'pb：系统全屏结束');

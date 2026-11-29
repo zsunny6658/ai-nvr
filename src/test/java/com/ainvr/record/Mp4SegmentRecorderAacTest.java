@@ -225,6 +225,9 @@ class Mp4SegmentRecorderAacTest {
         long lastPts = -1;
         boolean ptsMonotonic = true;
         int badPkts = 0;
+        // v2.3.1 第三十八轮回归：解码样本峰值必须 ≤ 输入幅度附近，杜绝「声音大+杂音」削波复发。
+        // 输入正弦幅度 9800/32768≈0.30；旧 bug（FLTP 当 S16 读）放大约 4 倍 → 峰值 >1.0 削波。
+        float peak = 0f;
         while (av_read_frame(in, pkt) == 0) {
             if (pkt.stream_index() == audioIdx) {
                 if (avcodec_send_packet(decCtx, pkt) < 0) {
@@ -234,6 +237,26 @@ class Mp4SegmentRecorderAacTest {
                 }
                 while (avcodec_receive_frame(decCtx, frame) == 0) {
                     samples += frame.nb_samples();
+                    int fmt = frame.format();
+                    int n = frame.nb_samples();
+                    int planes = (fmt == org.bytedeco.ffmpeg.global.avutil.AV_SAMPLE_FMT_FLTP
+                            || fmt == org.bytedeco.ffmpeg.global.avutil.AV_SAMPLE_FMT_S16P)
+                            ? Math.max(1, frame.ch_layout().nb_channels()) : 1;
+                    for (int c = 0; c < planes; c++) {
+                        org.bytedeco.javacpp.Pointer raw = frame.data(c);
+                        if (raw == null || raw.isNull()) { continue; }
+                        for (int i = 0; i < n; i++) {
+                            float v;
+                            if (fmt == org.bytedeco.ffmpeg.global.avutil.AV_SAMPLE_FMT_FLTP) {
+                                v = new org.bytedeco.javacpp.FloatPointer(raw).get(i);
+                            } else if (fmt == org.bytedeco.ffmpeg.global.avutil.AV_SAMPLE_FMT_S16P) {
+                                v = new org.bytedeco.javacpp.ShortPointer(raw).get(i) / 32768f;
+                            } else {
+                                v = Float.NaN;
+                            }
+                            if (!Float.isNaN(v)) { peak = Math.max(peak, Math.abs(v)); }
+                        }
+                    }
                     if (lastPts >= 0 && frame.pts() >= 0 && frame.pts() < lastPts) {
                         ptsMonotonic = false;
                     }
@@ -252,6 +275,8 @@ class Mp4SegmentRecorderAacTest {
         assertTrue(samples >= need,
                 "解码音频应覆盖 ≥90% 时长（≥" + need + " 样本），实际 " + samples);
         assertTrue(ptsMonotonic, "AAC pts 应单调不减");
+        assertTrue(peak > 0.1f && peak < 0.55f,
+                "解码峰值应在输入幅度(≈0.30)附近，杜绝放大削波（实测 peak=" + peak + "）");
         av_frame_free(frame);
         av_packet_free(pkt);
         avcodec_free_context(decCtx);

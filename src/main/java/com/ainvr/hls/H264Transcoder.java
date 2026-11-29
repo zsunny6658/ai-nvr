@@ -80,6 +80,9 @@ public final class H264Transcoder implements AutoCloseable {
     private int lastH;
     private int lastFmt;
     private long lastOutMs = -1;
+    /** 已配置的解码源分辨率：用于判断是否需要重建编码器（不能拿 enc.width 比，那是缩放后的输出宽度）。 */
+    private int configuredSrcW = -1;
+    private int configuredSrcH = -1;
 
     public H264Transcoder(String did) {
         this.did = did;
@@ -142,10 +145,18 @@ public final class H264Transcoder implements AutoCloseable {
     }
 
     private void ensureEncoder(int width, int height) {
-        if (enc.width() == width && enc.height() == height && encFrame.width() == width) {
+        // 用解码源分辨率做幂等判断：enc.width() 是缩放后的输出宽度（854），
+        // 与源宽度（如 864）永远不等，旧写法导致每帧 free+重建编码器，
+        // CPU 打满、HlsSink 队列丢包、直播延迟累积到数百秒。
+        if (enc != null && configuredSrcW == width && configuredSrcH == height
+                && encFrame != null && encFrame.width() > 0) {
             return;
         }
+        configuredSrcW = width;
+        configuredSrcH = height;
         if (encFrame.width() > 0) {
+            // 重建前先释放旧帧缓冲，避免 av_frame_get_buffer 在已分配帧上重复申请
+            av_frame_unref(encFrame);
             avcodec_free_context(enc);
             enc = avcodec_alloc_context3(avcodec_find_encoder(AV_CODEC_ID_H264));
         }
@@ -288,5 +299,10 @@ public final class H264Transcoder implements AutoCloseable {
         if (encFrame != null) { av_frame_free(encFrame); encFrame = null; }
         if (dec != null) { avcodec_free_context(dec); dec = null; }
         if (enc != null) { avcodec_free_context(enc); enc = null; }
+        configuredSrcW = -1;
+        configuredSrcH = -1;
+        lastW = -1;
+        lastH = -1;
+        lastFmt = -1;
     }
 }

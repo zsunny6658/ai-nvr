@@ -13,8 +13,6 @@ import org.bytedeco.ffmpeg.avutil.AVDictionary;
 import org.bytedeco.ffmpeg.avutil.AVFrame;
 import org.bytedeco.ffmpeg.avutil.AVRational;
 import org.bytedeco.javacpp.BytePointer;
-import org.bytedeco.javacpp.FloatPointer;
-import org.bytedeco.javacpp.PointerPointer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -546,8 +544,13 @@ public final class Mp4SegmentRecorder {
             while (avcodec_receive_frame(opusDec, decFrame) == 0) {
                 int got = decFrame.nb_samples();
                 if (got > 0) {
-                    // libopus 解码输出 s16 交错单平面 → 转 fltp 平面进 FIFO
-                    writeS16ToFifo(decFrame.data(0), got);
+                    // v2.3.1 第三十八轮修复「回放声音大且有杂音」：libopus 解码器实际输出
+                    // AV_SAMPLE_FMT_FLTP(8) 浮点平面，旧代码误当 S16 交错用 getShort 读取，
+                    // 浮点位模式被当作整数放大约 4 倍 → AAC 编码后削波（实测峰值 +5.5dB）。
+                    // 解码格式与 FIFO(aacFifo=FLTP) 本就一致，直接写平面数据，零转换零削波。
+                    if (av_audio_fifo_write(aacFifo, decFrame.data(), got) < got) {
+                        throw new IllegalStateException("FLTP 音频写入 FIFO 失败");
+                    }
                     audioSampleFed += got;
                 }
                 av_frame_unref(decFrame);
@@ -647,6 +650,9 @@ public final class Mp4SegmentRecorder {
         av_channel_layout_default(layout, audioChannels);
         opusDec.ch_layout(layout);
         opusDec.sample_rate(OPUS_SAMPLE_RATE);
+        // 显式声明 FLTP：libopus 解码输出即浮点平面，与 aacFifo(FLTP) 直接对接。
+        // 切勿改成 S16 交错——否则 writeAudioAac 的 decFrame.data() 平面写入会错位。
+        opusDec.sample_fmt(AV_SAMPLE_FMT_FLTP);
         byte[] head = opusHead(audioChannels, OPUS_SAMPLE_RATE);
         BytePointer p = new BytePointer(av_mallocz(head.length)).capacity(head.length);
         p.position(0).put(head, 0, head.length);
@@ -723,29 +729,6 @@ public final class Mp4SegmentRecorder {
             decFrame = null;
         }
         audioSpans.clear();
-    }
-
-    /** 解码输出的 s16 交错 PCM → 转成 fltp 平面写入 FIFO（AAC 编码要求平面浮点）。 */
-    private void writeS16ToFifo(BytePointer pcm, int samples) {
-        int ch = audioChannels;
-        FloatPointer[] planes = new FloatPointer[ch];
-        for (int c = 0; c < ch; c++) {
-            planes[c] = new FloatPointer(samples);
-        }
-        for (int i = 0; i < samples; i++) {
-            for (int c = 0; c < ch; c++) {
-                planes[c].put(i, pcm.getShort((i * ch + c) * 2L) / 32768f);
-            }
-        }
-        PointerPointer pp = new PointerPointer(ch);
-        for (int c = 0; c < ch; c++) {
-            pp.put(c, planes[c]);
-        }
-        av_audio_fifo_write(aacFifo, pp, samples);
-        for (int c = 0; c < ch; c++) {
-            planes[c].deallocate();
-        }
-        pp.deallocate();
     }
 
     /** ffmpeg MKTAG 语义：a | b<<8 | c<<16 | d<<24（小端 fourcc）。 */
