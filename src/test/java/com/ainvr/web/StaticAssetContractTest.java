@@ -31,7 +31,15 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=106"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=107"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=107"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("id=\"previewCanvas\"") && html.contains("id=\"pbCanvas\"")
+                && html.contains("id=\"playerCanvas\""), "canvas 直解画面元素缺失");
+        assertTrue(js.contains("function mountPreviewCanvas") && js.contains("function startCanvasVod")
+                && js.contains("function canvasPipelineReady"), "canvas 直解模块缺失（预览/回放全屏根治路径）");
+        assertTrue(js.contains("loadSeg(i, offsetSec)") && js.contains("canvasId: 'pbCanvas'"),
+                "回放 loadSeg 必须先尝试 canvas 直解分支");
         // v2.3.1 第二十七轮回归锁：iPhone MMS-VOD 内联回放（根治回放系统全屏）
         assertTrue(js.contains("function mountVodMms") && js.contains("function stopVodMms"),
                 "回放/录像弹层必须支持 MMS 渐进回放（直链在部分 WKWebView 宿主里 playsinline 被忽略 → 全屏）");

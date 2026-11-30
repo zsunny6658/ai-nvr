@@ -429,6 +429,9 @@ button.net.sleep:hover { filter: brightness(1.15); }
     background: var(--input-bg); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 8px; }
 .video-wrap { position: relative; background: #000; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; }
 .video-wrap video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* v2.3.1 第四十二轮：WebCodecs+canvas 直解画面——与 video 同位同缩放，系统播放器无从接管 */
+.stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+.video-wrap .stage-canvas[hidden] { display: none; }
 .video-loading { position: absolute; color: #cbd5e1; font-size: 14px; text-align: center; padding: 0 20px; }
 .video-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #fde68a; background: rgba(2,6,23,.82); padding: 24px; font-size: 14px; line-height: 1.7; }
 
@@ -456,6 +459,8 @@ button.net.sleep:hover { filter: brightness(1.15); }
 .pb-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000;
     transition: opacity .18s ease; }
 .pb-stage video.pb-off { opacity: 0; pointer-events: none; }
+.pb-stage .stage-canvas { z-index: 1; }
+.pb-stage .stage-canvas[hidden] { display: none; }
 .pb-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     text-align: center; padding: 24px; color: #9fb0c3; font-size: 14px; background: rgba(10, 14, 20, .6); line-height: 1.7; }
 .pb-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 2px 8px; font-size: 13px; flex-wrap: wrap; }

@@ -60,6 +60,7 @@
             segs: [], idx: -1, curStart: 0, pendingOffset: null,
             swapping: false, // v2.3.1 换段交接进行中（防 ended/提前交接重入）
             mms: false, // v2.3.1 第二十七轮：当前段走 MMS 渐进回放（预载/提前交接不适用）
+            canvas: null, // v2.3.1 第四十二轮：当前段走 WebCodecs+canvas 直解会话（单会话槽）
             motionMs: [],
             liveTimer: null, liveBusy: false,
             loop: 'off', // v2.1.0 循环播放：off | seg（单段）| day（当天）
@@ -3391,7 +3392,8 @@
         }
         if ($('compatBadge')) { $('compatBadge').hidden = true; }
         var v = $('previewVideo');
-        if (v) { v.hidden = false; }
+        // 第四十二轮：canvas 直解会话存活时 video 保持隐藏（画面在 canvas 上）
+        if (v) { v.hidden = !!state.liveCanvas; }
     }
 
     function startCompatMode(did, quiet) {
@@ -3554,6 +3556,12 @@
         if ($('compatBadge')) $('compatBadge').textContent = COMPAT_BADGE_TEXT;
         $('previewLoading').hidden = true;
         $('previewHint').hidden = true;
+        // 第四十二轮：canvas 直解画面一直活着（只是被 JPEG 盖住），去掉遮罩即恢复
+        if (state.liveCanvas) {
+            setPtzStatus('已切回高清直解画面', 'ok');
+            updateLiveBadge();
+            return;
+        }
         var v = $('previewVideo');
         if (v) {
             v.hidden = false;
@@ -3841,6 +3849,354 @@
         autoFallbackToCompat('直播推流中断：已切换到兼容画面（约 2 帧/秒）。');
     }
 
+    /* ==================== v2.3.1 第四十二轮：WebCodecs + canvas 直解（统一画面路径） ====================
+       【根因】飞牛 App 宿主 WKWebView 禁内联媒体渲染：任何 <video>（src / blob / srcObject=MMS）
+       一旦 play() 就被系统播放器接管 → 系统全屏（client-diag 实锤：MMS 挂载成功后数秒内
+       ios_fs_begin，mms-retry 后 0 秒即全屏），且该宿主内联 video 渲染不出画面
+       （第三十一/三十二轮实锤）。playsinline / 触摸屏障 / disableRemotePlayback 均无法阻止，
+       这是宿主 WKWebViewConfiguration 决定的，网页侧无解。
+       【方案】go2rtc canvas 模式同思路：画面彻底不走媒体元素——fMP4 经 mp4box 解复用、
+       WebCodecs VideoDecoder 硬解（iOS / Android / 桌面均有硬件解码器）、canvas 2D 贴帧。
+       canvas 不是媒体元素：系统播放器无从接管；全屏 = 应用内伪全屏（⛶ 可控、可加按钮）。
+       用户已确认全平台统一 canvas：预览（/ws/live 推流）与回放（录像 fMP4 渐进取流）共用。
+       【已知取舍】canvas 路径暂无声音（跟进项：WebCodecs AudioDecoder + WebAudio 播 AAC）；
+       老浏览器无 WebCodecs 时自动回退原 MMS / hls.js / 直链链路。 */
+    function canvasPipelineReady() {
+        return typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined'
+            && window.MP4Box && typeof MP4Box.createFile === 'function';
+    }
+
+    /** avcC / hvcC box → WebCodecs description（ISO 配置记录，去掉 8 字节 box 头）。 */
+    function mp4ConfigRecord(descBox) {
+        var ds = new MP4Box.DataStream(0, 0, MP4Box.DataStream.BIG_ENDIAN);
+        descBox.write(ds);
+        return new Uint8Array(ds.buffer, 0, ds.position).subarray(8);
+    }
+
+    /** 从 trak 的 stsd 里取 avcC / hvcC box（mp4box 0.5.2 info.tracks 不带 description）。 */
+    function trackConfigBox(trak) {
+        try {
+            var e = trak.mdia.minf.stbl.stsd.entries[0];
+            return e.avcC || e.hvcC || null;
+        } catch (e2) { return null; }
+    }
+
+    /** 建 VideoDecoder：isConfigSupported 逐个试 codec 变体（HEVC level 写法各端不一）。 */
+    function createTrackDecoder(codec, descBox, onFrame, onError) {
+        var desc = descBox ? mp4ConfigRecord(descBox) : undefined;
+        var base = (codec || '').split('.')[0];
+        var variants = [codec];
+        if (base === 'hvc1' || base === 'hev1') {
+            variants = variants.concat(['hvc1.1.6.L93.B0', 'hvc1.1.6.L120.B0',
+                'hvc1.1.6.L150.B0', 'hvc1.1.6.L153.B0', 'hev1.1.6.L93.B0']);
+        } else if (base === 'avc1') {
+            variants = variants.concat(['avc1.42E01E', 'avc1.640029', 'avc1.42C016']);
+        }
+        return new Promise(function (resolve, reject) {
+            var i = 0;
+            function tryNext() {
+                if (i >= variants.length) { reject(new Error('no supported decoder config')); return; }
+                var cfg = { codec: variants[i], optimizeForLatency: true };
+                if (desc) { cfg.description = desc; }
+                i++;
+                VideoDecoder.isConfigSupported(cfg).then(function (sup) {
+                    if (sup && sup.supported) {
+                        var dec = new VideoDecoder({ output: onFrame, error: onError });
+                        dec.configure(cfg);
+                        resolve(dec);
+                    } else { tryNext(); }
+                }).catch(function () { tryNext(); });
+            }
+            tryNext();
+        });
+    }
+
+    /* ---------- 直播 canvas（预览）：/ws/live fMP4 → mp4box → 解码 → 贴帧 ---------- */
+    function stopLiveCanvas() {
+        var s = state.liveCanvas;
+        if (!s) { return; }
+        state.liveCanvas = null;
+        s.stopped = true;
+        stopLiveMms(); // 第四十二轮：canvas 与 MMS 会话互斥，切路径时一并清理
+        if (s.ws) { try { s.ws.close(); } catch (e) {} }
+        if (s.dec) { try { s.dec.close(); } catch (e) {} }
+        var cv = $('previewCanvas');
+        if (cv) { cv.hidden = true; }
+    }
+
+    function pumpCanvasQueue(sess) {
+        if (!sess.dec || sess.stopped) { return; }
+        while (sess.pending.length && sess.dec.decodeQueueSize < 30) {
+            var s = sess.pending.shift();
+            try {
+                // mp4box 内部缓冲会复用：拷贝一份再交给解码器
+                var u8 = new Uint8Array(s.data.byteLength || s.data.length);
+                u8.set(new Uint8Array(s.data));
+                sess.dec.decode(new EncodedVideoChunk({
+                    type: s.is_sync ? 'key' : 'delta',
+                    timestamp: Math.round((s.cts || 0) * 1e6 / sess.timescale),
+                    data: u8
+                }));
+            } catch (e) { /* 坏帧跳过 */ }
+        }
+    }
+
+    function drawLiveFrame(sess, frame) {
+        if (sess.stopped || state.liveCanvas !== sess) { try { frame.close(); } catch (e) {} return; }
+        var cv = $('previewCanvas');
+        if (!sess.gotFrame) {
+            sess.gotFrame = true;
+            cv.width = frame.displayWidth;
+            cv.height = frame.displayHeight;
+            $('previewLoading').hidden = true;
+            // 首帧已出：撤销首帧看门狗（超时降级不再适用）
+            if (state.previewWatch) { clearTimeout(state.previewWatch); state.previewWatch = null; }
+        }
+        try { cv.getContext('2d').drawImage(frame, 0, 0); } catch (e) { /* 帧可能已释放 */ }
+        try { frame.close(); } catch (e2) {}
+    }
+
+    function canvasFail(did, sess, why) {
+        if (sess.stopped) { return; }
+        if (state.liveCanvas === sess) { stopLiveCanvas(); }
+        reportClientDiag('canvas_fail', 'did=' + did + ' why=' + why);
+        if (!$('previewModal') || $('previewModal').hidden || state.previewDid !== did) { return; }
+        autoFallbackToCompat('高清直解通道中断：已切换兼容画面（约 2 帧/秒，稍后自动重试高清）。');
+    }
+
+    function mountPreviewCanvas(video, did) {
+        if (!canvasPipelineReady()) { return false; }
+        stopLiveCanvas();
+        var cv = $('previewCanvas');
+        if (!cv) { return false; }
+        stopLiveRoll(); // 与 live.mp4 滚动会话互斥
+        var sess = { stopped: false, gotFrame: false, mp4: MP4Box.createFile(), fileStart: 0,
+            dec: null, pending: [], timescale: 1000 };
+        state.liveCanvas = sess;
+        video.hidden = true;
+        cv.hidden = false;
+        $('previewLoading').hidden = false;
+        sess.mp4.onReady = function (info) {
+            if (sess.stopped) { return; }
+            var vt = null;
+            for (var i = 0; i < info.tracks.length; i++) {
+                if (info.tracks[i].type === 'video') { vt = info.tracks[i]; break; }
+            }
+            if (!vt) { canvasFail(did, sess, '无视频轨'); return; }
+            sess.timescale = vt.timescale || 1000;
+            var descBox = trackConfigBox(sess.mp4.getTrackById(vt.id));
+            createTrackDecoder(vt.codec, descBox, function (frame) { drawLiveFrame(sess, frame); },
+                function (err) { canvasFail(did, sess, '解码器错误 ' + err); })
+                .then(function (dec) {
+                    if (sess.stopped) { try { dec.close(); } catch (e) {} return; }
+                    sess.dec = dec;
+                    pumpCanvasQueue(sess);
+                })
+                .catch(function (e) { canvasFail(did, sess, '不支持解码 ' + (e && e.message || e)); });
+            sess.mp4.setExtractionOptions(vt.id, null, { nbSamples: -1 });
+            sess.mp4.start(); // 已缓冲的样本立即开始提取
+        };
+        sess.mp4.onSamples = function (id, user, samples) {
+            if (sess.stopped) { return; }
+            for (var i = 0; i < samples.length; i++) { sess.pending.push(samples[i]); }
+            pumpCanvasQueue(sess);
+        };
+        var ws = new WebSocket(liveWsUrl(did));
+        ws.binaryType = 'arraybuffer';
+        sess.ws = ws;
+        ws.onmessage = function (ev) {
+            if (typeof ev.data === 'string') {
+                // {"live":false}：设备离线/直播中断
+                if (!sess.stopped && state.previewDid === did && !$('previewModal').hidden) {
+                    canvasFail(did, sess, '直播中断');
+                }
+                return;
+            }
+            if (sess.stopped) { return; }
+            try {
+                ev.data.fileStart = sess.fileStart;
+                var next = sess.mp4.appendBuffer(ev.data, false);
+                if (next) { sess.fileStart = next; } // 0/undefined = 分箱未完整，保持连续 fileStart 合并
+            } catch (e) { /* 等下一包续上 */ }
+        };
+        ws.onclose = ws.onerror = function () {
+            if (sess.stopped || state.previewDid !== did || !$('previewModal') || $('previewModal').hidden) { return; }
+            canvasFail(did, sess, 'WS 断开');
+        };
+        return 'canvas';
+    }
+
+    /* ---------- 回放 canvas（时间轴页 / 录像弹层共用）：fetch 渐进取流 → 解码 → 时钟贴帧 ---------- */
+    function stopVodCanvas() {
+        var s = state.vodCanvas;
+        if (!s) { return; }
+        state.vodCanvas = null;
+        s.stopped = true;
+        if (s.raf) { cancelAnimationFrame(s.raf); }
+        if (s.abort) { try { s.abort.abort(); } catch (e) {} }
+        if (s.dec) { try { s.dec.close(); } catch (e) {} }
+        for (var i = 0; i < s.frames.length; i++) { try { s.frames[i].frame.close(); } catch (e) {} }
+        if (s.cv) { s.cv.hidden = true; }
+    }
+
+    /**
+     * canvas 回放会话。opts: { canvasId, url, offsetSec, rate,
+     *   onFirstFrame(sess), onTime(sess), onEnded(sess), onError(msg) }
+     * 返回会话：currentTime() / isPaused() / play() / pause() / setRate(r)。
+     * 时钟驱动：rAF 每帧按壁钟推进的媒体时间取「已解码帧里 ≤ 时刻的最新一帧」贴 canvas，
+     * 过期帧立即 close 释放；取流/解码快于实时时按水位线暂停解码防内存膨胀。
+     */
+    function startCanvasVod(opts) {
+        if (!canvasPipelineReady()) { return null; }
+        stopVodCanvas();
+        var cv = document.getElementById(opts.canvasId);
+        if (!cv) { return null; }
+        var sess = {
+            stopped: false, cv: cv, ctx: cv.getContext('2d'),
+            mp4: MP4Box.createFile(), fileStart: 0, dec: null, pending: [], frames: [],
+            timescale: 1000, durCts: 0, fetchDone: false,
+            offset: opts.offsetSec || 0, rate: opts.rate || 1,
+            playing: true, base: performance.now(), clock: opts.offsetSec || 0, gotFrame: false,
+            onFirstFrame: opts.onFirstFrame, onTime: opts.onTime, onEnded: opts.onEnded, onError: opts.onError
+        };
+        state.vodCanvas = sess;
+        sess.currentTime = function () {
+            return sess.playing ? sess.clock + (performance.now() - sess.base) / 1000 * sess.rate : sess.clock;
+        };
+        sess.isPaused = function () { return !sess.playing; };
+        sess.pause = function () { if (sess.playing) { sess.clock = sess.currentTime(); sess.playing = false; } };
+        sess.play = function () { if (!sess.playing) { sess.playing = true; sess.base = performance.now(); } };
+        sess.setRate = function (r) { sess.clock = sess.currentTime(); sess.base = performance.now(); sess.rate = r; };
+
+        sess.mp4.onReady = function (info) {
+            if (sess.stopped) { return; }
+            var vt = null;
+            for (var i = 0; i < info.tracks.length; i++) {
+                if (info.tracks[i].type === 'video') { vt = info.tracks[i]; break; }
+            }
+            if (!vt) { vodCanvasFail(sess, '无视频轨'); return; }
+            sess.timescale = vt.timescale || 1000;
+            var descBox = trackConfigBox(sess.mp4.getTrackById(vt.id));
+            createTrackDecoder(vt.codec, descBox, function (frame) { drawVodFrame(sess, frame); },
+                function (err) { vodCanvasFail(sess, '解码器错误 ' + err); })
+                .then(function (dec) {
+                    if (sess.stopped) { try { dec.close(); } catch (e) {} return; }
+                    sess.dec = dec;
+                    pumpVodCanvas(sess);
+                })
+                .catch(function (e) { vodCanvasFail(sess, '不支持解码 ' + (e && e.message || e)); });
+            sess.mp4.setExtractionOptions(vt.id, null, { nbSamples: -1 });
+            sess.mp4.start();
+        };
+        sess.mp4.onSamples = function (id, user, samples) {
+            if (sess.stopped) { return; }
+            for (var i = 0; i < samples.length; i++) {
+                sess.pending.push(samples[i]);
+                if ((samples[i].cts || 0) > sess.durCts) { sess.durCts = samples[i].cts; }
+            }
+            pumpVodCanvas(sess);
+        };
+        sess.abort = new AbortController();
+        fetch(opts.url, { signal: sess.abort.signal, cache: 'no-store' })
+            .then(function (r) {
+                if (!r.ok || !r.body) { throw new Error('HTTP ' + r.status); }
+                return r.body.getReader();
+            })
+            .then(function (reader) {
+                sess.reader = reader;
+                function readLoop() {
+                    if (sess.stopped) { return; }
+                    reader.read().then(function (res) {
+                        if (sess.stopped) { return; }
+                        if (res.done) {
+                            sess.fetchDone = true;
+                            pumpVodCanvas(sess);
+                            return;
+                        }
+                        try {
+                            res.value.buffer.fileStart = sess.fileStart;
+                            var next = sess.mp4.appendBuffer(res.value.buffer, false);
+                            if (next) { sess.fileStart = next; }
+                        } catch (e) { /* 分箱未完整，下一包续上 */ }
+                        readLoop();
+                    }).catch(function (err) {
+                        if (!sess.stopped) { vodCanvasFail(sess, '取流中断 ' + (err && err.message || err)); }
+                    });
+                }
+                readLoop();
+            })
+            .catch(function (err) {
+                if (!sess.stopped) { vodCanvasFail(sess, '取流失败 ' + (err && err.message || err)); }
+            });
+
+        var END_EPS = 0.04;
+        function tick() {
+            if (sess.stopped) { return; }
+            var t = sess.currentTime();
+            // 画「已解码帧里 ≤ 时刻的最新一帧」（帧时标统一为秒），过期帧立即释放
+            var pick = -1;
+            for (var i = 0; i < sess.frames.length; i++) {
+                if (sess.frames[i].t <= t) { pick = i; } else { break; }
+            }
+            if (pick >= 0) {
+                if (!sess.gotFrame) {
+                    sess.gotFrame = true;
+                    sess.cv.width = sess.frames[pick].frame.displayWidth;
+                    sess.cv.height = sess.frames[pick].frame.displayHeight;
+                    if (opts.onFirstFrame) { opts.onFirstFrame(sess); }
+                }
+                try { sess.ctx.drawImage(sess.frames[pick].frame, 0, 0); } catch (e) { /* 帧已释放 */ }
+                for (var j = 0; j <= pick; j++) { try { sess.frames[j].frame.close(); } catch (e2) {} }
+                sess.frames.splice(0, pick + 1);
+            }
+            if (opts.onTime && sess.gotFrame) { opts.onTime(sess); }
+            // 结束判定：取流完毕、解码队列与待解样本清空、时钟越过末帧
+            if (sess.fetchDone && !sess.pending.length && sess.dec
+                && !sess.dec.decodeQueueSize && sess.durCts > 0
+                && t >= sess.durCts / sess.timescale - END_EPS) {
+                sess.clock = sess.durCts / sess.timescale;
+                sess.playing = false;
+                if (opts.onEnded) { opts.onEnded(sess); }
+                return; // rAF 不再续期（时钟冻结在末帧）
+            }
+            sess.raf = requestAnimationFrame(tick);
+        }
+        sess.raf = requestAnimationFrame(tick);
+        return sess;
+    }
+
+    function pumpVodCanvas(sess) {
+        if (!sess.dec || sess.stopped) { return; }
+        // 水位线：解码出的帧积压超过 ~4s（按倍速折算）就暂停取样本，防内存膨胀
+        var watermark = Math.min(60 * Math.max(sess.rate, 1), 360);
+        while (sess.pending.length && sess.dec.decodeQueueSize < 30 && sess.frames.length < watermark) {
+            var s = sess.pending.shift();
+            try {
+                var u8 = new Uint8Array(s.data.byteLength || s.data.length);
+                u8.set(new Uint8Array(s.data));
+                sess.dec.decode(new EncodedVideoChunk({
+                    type: s.is_sync ? 'key' : 'delta',
+                    timestamp: Math.round((s.cts || 0) * 1e6 / sess.timescale),
+                    data: u8
+                }));
+            } catch (e) { /* 坏帧跳过 */ }
+        }
+    }
+
+    function drawVodFrame(sess, frame) {
+        if (sess.stopped || state.vodCanvas !== sess) { try { frame.close(); } catch (e) {} return; }
+        // frame.timestamp 为微秒 → 统一换算成「秒」作帧时标（时钟侧同为秒）
+        sess.frames.push({ t: frame.timestamp / 1e6, frame: frame });
+        pumpVodCanvas(sess);
+    }
+
+    function vodCanvasFail(sess, why) {
+        if (sess.stopped) { return; }
+        if (state.vodCanvas === sess) { stopVodCanvas(); }
+        reportClientDiag('canvas_vod_fail', 'why=' + why);
+        if (sess.onError) { sess.onError(why); }
+    }
+
     /* ==================== v2.3.1 第二十七轮：iPhone MMS-VOD 内联回放 ====================
        【根因】回放页 / 录像弹层的 <video src=HTTP 直链> 属 URL 资源加载 → AVPlayer；
        Safari 里 playsinline 能保内联，但部分 WKWebView 宿主（飞牛 App 等）忽略
@@ -4050,6 +4406,12 @@
         // 必须放在 hls.js 判定之前：hls.js ≥1.5 在 iPhone 上 isSupported() 同样为真，
         // 但其 MMS 激活时机我们无法控制；Mac Safari 等双 API 平台不受影响，仍走 hls.js。
         var didM = /hls\/([^\/?]+)\/index\.m3u8/.exec(url || '');
+        // v2.3.1 第四十二轮：canvas 直解优先（全平台统一）——WebCodecs 硬解 + canvas 贴帧，
+        // 不经过任何媒体元素，系统播放器无从接管；失败自动回退 MMS/原链路。
+        if (didM && canvasPipelineReady()) {
+            var cr = mountPreviewCanvas(video, didM[1]);
+            if (cr) { reportMountPath('canvas'); return cr; }
+        }
         if (didM && 'ManagedMediaSource' in window && !window.MediaSource) {
             if (mountPreviewMms(video, didM[1])) {
                 reportMountPath('mms');
@@ -4171,6 +4533,7 @@
         stopPreviewWatchdog();
         stopCompatMode();
         stopLiveRoll(); // v2.3.1 第二十五轮：切兼容画面/换设备时停掉旧滚动会话
+        stopLiveCanvas(); // v2.3.1 第四十二轮：canvas 直播会话与上述路径互斥，重建时一并清理
         if (state.previewWatch) { clearTimeout(state.previewWatch); state.previewWatch = null; }
         if (state.hls) { try { state.hls.destroy(); } catch (e) {} state.hls = null; }
         var video = $('previewVideo');
@@ -4239,9 +4602,12 @@
             if (!$('previewModal').hidden && !video.videoWidth) diagnoseFirstFrame('播放出错');
         }, { once: true });
 
-        // 按浏览器能力选择路径：Chromium 优先 hls.js(MSE)，原生降级；不支持则自动切兼容画面
+        // 按浏览器能力选择路径：canvas 直解 → hls.js(MSE) → 原生降级；不支持则自动切兼容画面
         var mountResult = mountPreviewPlayer(video, url);
-        if (mountResult === undefined) {
+        if (mountResult === 'canvas') {
+            // 第四十二轮：canvas 直解路径——video 元素不参与渲染，首帧/失败由 canvas 会话
+            // 自行上报（drawLiveFrame 清看门狗 / canvasFail 降兼容），无需 video 看门狗
+        } else if (mountResult === undefined) {
             autoFallbackToCompat('当前浏览器不支持 HLS 播放，请把顶栏「画面」切到「兼容画面」；局域网也可用下方 RTSP 地址在 VLC 播放。');
         } else {
             // 长期运行看门狗：停滞/错误自动重新挂载（带退避），与首帧看门狗相互独立
@@ -4293,6 +4659,7 @@
         if (state.previewWatch) { clearTimeout(state.previewWatch); state.previewWatch = null; }
         stopPreviewWatchdog();
         stopLiveRoll(); // v2.3.1 第二十五轮：停掉 live.mp4 滚动会话（onended 续取链）
+        stopLiveCanvas(); // v2.3.1 第四十二轮：停掉 canvas 直解直播会话（WS + 解码器）
         stopLiveBadge();
         if (state.hls) { try { state.hls.destroy(); } catch (e) {} state.hls = null; }
         // v1.2.22：先退出原生全屏再销毁；刚退出全屏时延迟销毁，等 iOS 收回全屏层
@@ -5631,8 +5998,28 @@
         // v2.3.1 第二十七轮：iPhone（MMS-only）弹层回放同样走 srcObject 渐进流防全屏
         var purl = withToken('api/recordings/' + encodeURIComponent(name));
         stopVodMms(); // 单会话槽：回放页与弹层共用
-        if (mountVodMms(v, purl, 0)) {
-            return;
+        stopVodCanvas(); // 第四十二轮：canvas 会话同样单槽
+        // v2.3.1 第四十二轮：弹层回放同样走 canvas 直解（App 宿主 video 播放必被系统全屏接管）
+        if (canvasPipelineReady()) {
+            var csess = startCanvasVod({
+                canvasId: 'playerCanvas', url: purl, offsetSec: 0,
+                onFirstFrame: function () { $('playerVideo').hidden = true; },
+                onEnded: function (s) { s.pause(); },
+                onTime: function () { /* 弹层无进度条，无需刷新 */ },
+                onError: function (msg) {
+                    toast('直解回放失败（' + msg + '），已回退原播放方式', 'err');
+                    var pv2 = $('playerVideo');
+                    $('playerCanvas').hidden = true;
+                    pv2.hidden = false;
+                    pv2.src = purl;
+                    pv2.play().catch(function () {});
+                }
+            });
+            if (csess) {
+                $('playerVideo').hidden = true;
+                $('playerCanvas').hidden = false;
+                return;
+            }
         }
         v.src = purl;
         v.play().catch(function () {});
@@ -5640,6 +6027,8 @@
     function stopPlayerOnly() {
         $('playerModal').hidden = true;
         stopVodMms(); // v2.3.1 第二十七轮：弹层若为 MMS 渐进回放，先停会话
+        stopVodCanvas(); // 第四十二轮：弹层若为 canvas 直解回放，先停会话并恢复 video 显示
+        $('playerVideo').hidden = false;
         var v = $('playerVideo');
         // v1.2.22：与预览一致——先退原生全屏，刚退出时延迟销毁，避免僵尸全屏播放层
         if (exitNativeFullscreen(v)) {
@@ -5675,12 +6064,39 @@
         try { idle.removeAttribute('src'); idle.load(); } catch (e) { /* 忽略 */ }
         idle.dataset.srcName = '';
     }
+    /* ---------- v2.3.1 第四十二轮：canvas 直解回放辅助 ---------- */
+    /** 显隐切换：on=true 画面交给 canvas（两个 video 藏起），on=false 回到 video 路径。 */
+    function pbCanvasShow(on) {
+        var a = $('pbVideo'), b = $('pbVideoB'), cv = $('pbCanvas');
+        if (!a || !b || !cv) { return; }
+        a.hidden = !!on;
+        b.hidden = !!on;
+        cv.hidden = !on;
+    }
+    /** canvas 直解失败：销毁会话、恢复 video 显示并回退直链（Safari 内联 / 系统全屏兜底）。 */
+    function pbCanvasFail(msg, vodUrl) {
+        var pb = state.pb;
+        pb.canvas = null;
+        pbCanvasShow(false);
+        toast('直解回放失败（' + msg + '），已回退原播放方式', 'err');
+        var v = pbV();
+        if (pb.idx >= 0 && v) {
+            v.src = vodUrl;
+            v.play().catch(function () {});
+        }
+    }
+    /** 当前播放进度（秒）：canvas 会话优先，否则读活动 video 元素。 */
+    function pbCurTime() {
+        return state.pb.canvas ? state.pb.canvas.currentTime() : (pbV().currentTime || 0);
+    }
 
-    /** v2.0.3 回放倍速（>4 倍自动静音）：作用于当前活动元素（v2.2.5 双 video 后取 pbV()）。 */
+    /** v2.0.3 回放倍速（>4 倍自动静音）：作用于当前活动元素（v2.2.5 双 video 后取 pbV()）。
+     *  v2.3.1 第四十二轮：canvas 直解会话走 setRate（时钟倍速），画面无声音不涉静音。 */
     function applyPbRate() {
+        var r = parseFloat($('pbSpeed').value) || 1;
+        if (state.pb.canvas) { state.pb.canvas.setRate(r); return; }
         var v = pbV();
         if (!v) return;
-        var r = parseFloat($('pbSpeed').value) || 1;
         v.playbackRate = r;
         v.muted = r > 4;
     }
@@ -5715,7 +6131,10 @@
         if (!pb.inited) { pb.inited = true; loadTimeline(!state.pbPending); return; }
         if (state.pbPending) { return; } // 事件跳转待办由 applyPbPending 负责定位起播
         var v = pbV();
-        if (pb.idx >= 0 && v.src) {
+        if (pb.canvas) {
+            // 第四十二轮：canvas 会话保留进度，进入回放页只做「暂停→恢复」，不打断正在播的
+            if (pb.canvas.isPaused()) { pb.canvas.play(); }
+        } else if (pb.idx >= 0 && v.src) {
             if (v.ended) { loadTimeline(true); }
             else {
                 // v2.3.1 第二十一轮：续播不再静默吞拒——重试一次，仍被浏览器拦截
@@ -5753,6 +6172,7 @@
     }
 
     function pausePb() {
+        if (state.pb.canvas) { state.pb.canvas.pause(); return; }
         var el = pbV();
         if (el && !el.paused) { el.pause(); }
     }
@@ -5769,7 +6189,10 @@
         pb.dayStart = new Date(pb.dateStr + 'T00:00:00').getTime();
         pb.idx = -1; pb.curStart = 0;
         stopVodMms(); // 换摄像头/日期：停掉 MMS 渐进回放会话
+        stopVodCanvas(); // 第四十二轮：停掉 canvas 直解回放会话
         pb.mms = false;
+        pb.canvas = null;
+        pbCanvasShow(false);
         pb.waitingNext = false; pb.swapping = false; // 换摄像头/日期：取消任何进行中的自动接续
         try {
             var data = await api('api/timeline/' + encodeURIComponent(pb.did) + '?date=' + encodeURIComponent(pb.dateStr));
@@ -5963,6 +6386,16 @@
 
     function updateMeta() {
         var pb = state.pb;
+        // v2.3.1 第四十二轮：canvas 直解会话的进度/暂停态来自时钟
+        if (pb.canvas && pb.idx >= 0) {
+            $('pbNow').textContent = hms(pb.curStart + pb.canvas.currentTime() * 1000)
+                + (pb.waitingNext ? ' · 接续下一段…' : pb.canvas.isPaused() ? ' 已暂停' : ' 播放中');
+            var sc = pb.segs[pb.idx];
+            $('pbSeg').textContent = '分段 ' + (pb.idx + 1) + '/' + pb.segs.length + ' · '
+                + hms(sc.startMs) + ' ~ ' + hms(sc.startMs + sc.durMs)
+                + (sc.recording ? ' · 录制中' : '');
+            return;
+        }
         var v = pbV();
         if (pb.idx >= 0 && (v.src || v.srcObject)) {
             $('pbNow').textContent = hms(pb.curStart + (v.currentTime || 0) * 1000)
@@ -6017,9 +6450,35 @@
         delete v.dataset.remuxTried;
         stopVodMms(); // 上一段若为 MMS 渐进回放，先停掉再走本次判定
         pb.mms = false;
+        pb.canvas = null;
         // v2.3.1 第二十七轮：iPhone（MMS-only 环境）回放走 srcObject 渐进流，
         // 杜绝 AVPlayer 系统全屏（直链在部分 WKWebView 宿主里 playsinline 被忽略）。
         var vodUrl = withToken('api/recordings/' + encodeURIComponent(s.name));
+        // v2.3.1 第四十二轮：全平台 canvas 直解回放——App 宿主任何 <video> 播放都会被
+        // 系统播放器接管全屏；canvas 不是媒体元素，彻底绕开。失败回退原链路。
+        if (canvasPipelineReady()) {
+            var csess = startCanvasVod({
+                canvasId: 'pbCanvas', url: vodUrl,
+                offsetSec: pb.pendingOffset || 0,
+                rate: parseFloat($('pbSpeed').value) || 1,
+                onFirstFrame: function () { pbCanvasShow(true); },
+                onTime: function () { updateMeta(); },
+                onEnded: function () { pbNextSeg(); },
+                onError: function (msg) { pbCanvasFail(msg, vodUrl); }
+            });
+            if (csess) {
+                pb.canvas = csess;
+                pb.pendingOffset = null; // 起始 offset 由 canvas 时钟承担
+                pbCanvasShow(true);
+                renderTimeline();
+                // v2.3.1 录制段提示每次会话只弹一次：自动接续/循环进入录制段时不再反复打扰
+                if (s.recording && !pb.recToastShown) {
+                    pb.recToastShown = true;
+                    toast('该段正在录制，播放已写入的部分（到当前进度为止）；看实时画面请用“实时预览”', '');
+                }
+                return;
+            }
+        }
         if (mountVodMms(v, vodUrl, pb.pendingOffset || 0)) {
             pb.mms = true;
             pb.pendingOffset = null; // 起始 seek 由 MMS 会话在缓冲覆盖后执行
@@ -6048,6 +6507,7 @@
     function maybePreloadNext() {
         var pb = state.pb;
         if (pb.mms) return; // MMS 渐进回放：双 video 预载机制不适用（ended 自动接续）
+        if (pb.canvas) return; // canvas 直解：双 video 预载机制不适用（ended 自动换段）
         if (pb.idx < 0 || pb.loop === 'seg') return;
         var v = pbV();
         if (!v.duration || !isFinite(v.duration)) return;
@@ -6073,6 +6533,7 @@
     function maybeSwapEarly() {
         var pb = state.pb;
         if (pb.mms) return; // MMS 渐进回放：由 ended 事件接续
+        if (pb.canvas) return; // canvas 直解：由 ended 事件自动换段
         if (pb.idx < 0 || pb.loop === 'seg' || pb.swapping) return;
         var v = pbV();
         if (!v.duration || !isFinite(v.duration)) return;
@@ -6143,7 +6604,7 @@
                 // v2.3.1 播到尾端先静默刷新时间轴再定论：播放期间新封的段可能还没
                 // 进入时间轴（静默刷新 15 秒一轮），刷新后有新段就无缝续播；
                 // 当前段仍在录制且时长已增长时，从断点继续播放已写入部分。
-                var endedAt = pbV().currentTime || 0;
+                var endedAt = pbCurTime();
                 var oldDur = (pb.segs[pb.idx] || {}).durMs || 0;
                 refreshTimelineLive().then(function () {
                     if (pb.idx < 0) { return; }
@@ -6161,6 +6622,8 @@
         }
         // v2.2.5 下一段已在待命元素缓冲就绪 → 直接交换显示（无加载）；
         // v2.3.1 未就绪时不再整段重载（黑屏根因），改为冻结当前末帧等待缓冲完成后无缝交接
+        // v2.3.1 第四十二轮：canvas 直解直接换段（取流快于实时，毫秒级切换）
+        if (pb.canvas) { loadSeg(ni, 0); return; }
         var idle = pbIdle();
         if (idle.dataset.srcName === pb.segs[ni].name && idle.readyState >= 2) {
             swapTo(ni);
@@ -6203,7 +6666,7 @@
     function autoFollow() {
         var pb = state.pb;
         if (pb.zoom === 24 || pb.idx < 0) return;
-        var ms = pb.curStart + (pbV().currentTime || 0) * 1000;
+        var ms = pb.curStart + pbCurTime() * 1000;
         if (ms < pb.winStart || ms > pb.winStart + pb.winDur) {
             computeWin(true);
             renderTimeline();
@@ -6926,11 +7389,22 @@
 
             /* v2.3.1 自定义播放控制（原生 controls 移除后，进度以底部全天时间轴为准） */
             function syncPbPlayBtn() {
+                if (state.pb.canvas) {
+                    $('btnPbPlay').textContent = state.pb.canvas.isPaused() ? '▶ 播放' : '⏸ 暂停';
+                    updateMeta();
+                    return;
+                }
                 var v = pbV();
                 $('btnPbPlay').textContent = (v && !v.paused && (v.src || v.srcObject)) ? '⏸ 暂停' : '▶ 播放';
                 updateMeta();
             }
             function togglePbPlay() {
+                if (state.pb.canvas) {
+                    if (state.pb.canvas.isPaused()) { state.pb.canvas.play(); }
+                    else { state.pb.canvas.pause(); }
+                    syncPbPlayBtn();
+                    return;
+                }
                 var v = pbV();
                 if (!v || !v.src) {
                     // 还没选段：自动播最后一段（与进页自动续播一致）
@@ -6941,6 +7415,8 @@
             }
             $('btnPbPlay').addEventListener('click', togglePbPlay);
             $('btnPbMute').addEventListener('click', function () {
+                // 第四十二轮：canvas 直解画面暂无声音（跟进项：AudioDecoder+WebAudio 播 AAC）
+                if (state.pb.canvas) { toast('直解画面暂无声音', 'info'); return; }
                 var v = pbV(), idle = pbIdle();
                 var mute = !(v && v.muted);
                 [v, idle].forEach(function (el) { if (el) { el.muted = mute; } });
@@ -6978,6 +7454,12 @@
                 switch (e.key) {
                     case ' ':
                         e.preventDefault();
+                        // 第四十二轮：canvas 直解会话的空格播放/暂停
+                        if (pb.canvas) {
+                            if (pb.canvas.isPaused()) { pb.canvas.play(); } else { pb.canvas.pause(); }
+                            syncPbPlayBtn();
+                            break;
+                        }
                         if (pb.idx < 0 || !v2.src) return;
                         if (v2.paused) { v2.play().catch(function () {}); } else { v2.pause(); }
                         break;

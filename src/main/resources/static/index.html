@@ -12,7 +12,7 @@
     <base href="./">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230e1116'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2322d3ee'/%3E%3C/svg%3E">
     <title>aiNVR · AI 增强摄像头 NVR</title>
-    <link rel="stylesheet" href="style.css?v=106">
+    <link rel="stylesheet" href="style.css?v=107">
 </head>
 <body>
 
@@ -232,6 +232,8 @@
                      削波根因已修，用户点「🔊 声音开」即可正常听声。 -->
                 <video id="pbVideo" muted preload="auto" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5"></video>
                 <video id="pbVideoB" class="pb-off" muted preload="auto" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5"></video>
+                <!-- v2.3.1 第四十二轮：WebCodecs+canvas 直解回放（App 宿主 video 播放必被系统全屏接管） -->
+                <canvas id="pbCanvas" class="stage-canvas" hidden></canvas>
                 <div id="pbEmpty" class="pb-empty">选择摄像头与日期，点击下方时间轴上的蓝色录像区段即可回放；分段会自动无缝连续播放。</div>
             </div>
             <div class="pb-meta">
@@ -798,6 +800,9 @@
         </div>
         <div class="video-wrap" id="videoWrap">
             <video id="previewVideo" muted autoplay playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5"></video>
+            <!-- v2.3.1 第四十二轮：WebCodecs+canvas 直解直播（go2rtc canvas 模式同思路）——
+                 canvas 不是媒体元素，系统播放器无从接管，全屏/按钮全部应用自控 -->
+            <canvas id="previewCanvas" class="stage-canvas" hidden></canvas>
             <img id="compatFrame" class="compat-frame" alt="实时画面（兼容模式）" hidden>
             <div id="compatBadge" class="compat-badge" hidden>兼容画面 · 低帧率 / 无声音</div>
             <!-- v2.3.1 第二十轮：触摸屏障——触摸永远落在屏障层而非 video 元素，
@@ -923,6 +928,8 @@
         </div>
         <div class="video-wrap">
             <video id="playerVideo" controls playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5"></video>
+            <!-- v2.3.1 第四十二轮：WebCodecs+canvas 直解回放（防系统全屏接管） -->
+            <canvas id="playerCanvas" class="stage-canvas" hidden></canvas>
         </div>
     </div>
 </div>
@@ -1082,8 +1089,9 @@
 <div id="toast" class="toast"></div>
 
 <script src="vendor/hls.min.js"></script>
-<script type="module" src="vendor/trimapp-bridge.js?v=106"></script>
-<script src="watchdog.js?v=106"></script>
-<script src="app.js?v=106"></script>
+<script src="vendor/mp4box.all.min.js?v=107"></script>
+<script type="module" src="vendor/trimapp-bridge.js?v=107"></script>
+<script src="watchdog.js?v=107"></script>
+<script src="app.js?v=107"></script>
 </body>
 </html>
