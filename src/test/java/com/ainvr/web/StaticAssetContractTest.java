@@ -31,9 +31,9 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=107"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=108"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=107"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=108"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
         assertTrue(html.contains("id=\"previewCanvas\"") && html.contains("id=\"pbCanvas\"")
                 && html.contains("id=\"playerCanvas\""), "canvas 直解画面元素缺失");
         assertTrue(js.contains("function mountPreviewCanvas") && js.contains("function startCanvasVod")

@@ -65,8 +65,13 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
         }
         String baseDid = DualLens.baseDid(did);
         session.getAttributes().put("did", baseDid);
+        // 第四十三轮：客户端声明能原生解 HEVC 时（?hevc=1），走 H.265 透传 sink 省 321× CPU。
+        // 服务端还有全局开关 NATIVE_HEVC_ENABLED 兜底（默认关闭，真机验证后再开）。
+        boolean nativeHevc = "1".equals(session.getUri() != null
+                ? queryParam(session.getUri().getQuery(), "hevc") : null);
+        session.getAttributes().put("nativeHevc", nativeHevc);
         activeByDid.computeIfAbsent(baseDid, k -> new AtomicBoolean()).set(true);
-        PushLoop loop = new PushLoop(session, baseDid);
+        PushLoop loop = new PushLoop(session, baseDid, nativeHevc);
         session.getAttributes().put("loop", loop);
         Thread t = new Thread(loop, "ws-live-" + baseDid);
         t.setDaemon(true);
@@ -106,11 +111,13 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
     private class PushLoop implements Runnable {
         private final WebSocketSession session;
         private final String did;
+        private final boolean nativeHevc;
         private final AtomicBoolean running = new AtomicBoolean(true);
 
-        PushLoop(WebSocketSession session, String did) {
+        PushLoop(WebSocketSession session, String did, boolean nativeHevc) {
             this.session = session;
             this.did = did;
+            this.nativeHevc = nativeHevc;
         }
 
         void stop() {
@@ -126,8 +133,8 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                     // 冷启动 ≈13s，超过 12s 截止被误判「直播中断」→ 降级 blob → 系统全屏，
                     // 且起播要多等一个分片周期）。1 片 ≈8s 即可起播，后续 2 片维持平滑。
                     HlsService.LiveChunk chunk = from == null
-                            ? hls.liveChunk(did, null, 1, 18000)
-                            : hls.liveSegments(did, from, 2, 6000);
+                            ? hls.liveChunk(did, null, 1, 18000, nativeHevc)
+                            : hls.liveSegments(did, from, 2, 6000, nativeHevc);
                     if (chunk == null && from == null) {
                         // v2.3.1 第三十二轮：区分「建连慢」与「真没流」。冷启动全链路
                         // （云端协商+CS2 握手+VideoStart）真机实测 1.8~5.6s，叠加 HlsSink
@@ -135,7 +142,7 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                         // 而此时上游可能马上就要出片。若上游尚无首帧（建连中/拨流中），
                         // 再给一轮 12s；上游已健康却仍无分片说明 HlsSink 侧异常，立即终止。
                         if (!hub.isHealthy(did)) {
-                            chunk = hls.liveChunk(did, null, 1, 12000);
+                            chunk = hls.liveChunk(did, null, 1, 12000, nativeHevc);
                         }
                     }
                     if (chunk == null) {
@@ -160,6 +167,20 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                 stop();
             }
         }
+    }
+
+    /** 从 URL query 取单个参数值（不引入 servlet 依赖）。 */
+    private static String queryParam(String query, String name) {
+        if (query == null || query.isEmpty()) {
+            return null;
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(name)) {
+                return java.net.URLDecoder.decode(pair.substring(eq + 1), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     private String extractDid(WebSocketSession session) {

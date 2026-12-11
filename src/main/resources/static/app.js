@@ -29,6 +29,9 @@
         compatTimer: null, compatSeq: 0, compatFails: 0, forceCompat: false,
         // v2.3.1 第四十一轮：兼容画面自动回升（对标 go2rtc/EasyNVR：失败不锁死，按能力重试）
         compatAuto: false, probeTimer: null, probeBackoff: 0, probing: false,
+        // v2.3.1 第四十三轮：VideoDecoder 原生 HEVC 能力（异步探测，null=未探测）。
+        // 支持时 WS 带 hevc=1 让服务端走 H.265 透传（省 321× CPU）；服务端有全局开关兜底。
+        hevcNative: null,
         liveShare: null,
         // v1.2.2：录像文件页批量选择（name 集合 + 当前列表 name→size，用于显示选中容量）
         recSelected: new Set(),
@@ -3750,8 +3753,13 @@
         var base = location.pathname.replace(/[^/]*$/, '');
         var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
         var u = proto + location.host + base + 'ws/live/' + encodeURIComponent(did);
+        // 第四十三轮：探测 HEVC 原生解码能力（首次懒触发，本次保守，后续连接生效）
+        probeHevcNative();
+        var params = [];
         var t = getToken();
-        return t ? u + '?__ainvr_t=' + encodeURIComponent(t) : u;
+        if (t) { params.push('__ainvr_t=' + encodeURIComponent(t)); }
+        if (state.hevcNative === true) { params.push('hevc=1'); }
+        return params.length ? u + '?' + params.join('&') : u;
     }
 
     function mountPreviewMms(video, did) {
@@ -3864,6 +3872,26 @@
     function canvasPipelineReady() {
         return typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined'
             && window.MP4Box && typeof MP4Box.createFile === 'function';
+    }
+
+    /** 第四十三轮：一次性异步探测 VideoDecoder 能否解 HEVC，结果缓存供 WS 能力声明用。 */
+    function probeHevcNative() {
+        if (state.hevcNative !== null) { return state.hevcNative; }
+        state.hevcNative = false; // 默认保守：探测中/不支持一律按不支持处理
+        if (typeof VideoDecoder === 'undefined' || !VideoDecoder.isConfigSupported) { return false; }
+        var variants = ['hvc1.1.6.L93.B0', 'hvc1.1.6.L120.B0', 'hvc1.1.6.L150.B0'];
+        (function tryNext(i) {
+            if (i >= variants.length) { return; }
+            VideoDecoder.isConfigSupported({ codec: variants[i], optimizeForLatency: true })
+                .then(function (sup) {
+                    if (sup && sup.supported) {
+                        state.hevcNative = true;
+                        reportClientDiag('hevc_native_ok', variants[i]);
+                    } else { tryNext(i + 1); }
+                })
+                .catch(function () { tryNext(i + 1); });
+        })(0);
+        return false;
     }
 
     /** avcC / hvcC box → WebCodecs description（ISO 配置记录，去掉 8 字节 box 头）。 */

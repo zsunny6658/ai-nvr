@@ -60,6 +60,16 @@ public class HlsService {
     private final ConcurrentHashMap<String, HlsSink> sinks = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> lastAccess = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> janitorSeen = new ConcurrentHashMap<>();
+
+    /**
+     * 第四十三轮自适应 HEVC 透传：同一 did 可按客户端解码能力建两种 sink——
+     * key=did（H.264 转码，兼容所有 WebView）/ key=did + "|native"（H.265 透传，省 321× CPU）。
+     * 两种 sink 共享同一条 StreamHub 上游（仅多一个 subscriber），写入不同目录避免分片文件冲突。
+     * 默认关闭（{@link #NATIVE_HEVC_ENABLED}=false）：真机 WebView 的 VideoDecoder 是否支持 hvc1
+     * 需实测确认后才开启，避免不支持的客户端拿到 HEVC 流黑屏。
+     */
+    private static final boolean NATIVE_HEVC_ENABLED =
+            !"false".equalsIgnoreCase(System.getProperty("invr.hls.nativeHevc", "false"));
     private Thread janitor;
     private volatile boolean running;
 
@@ -128,7 +138,8 @@ public class HlsService {
                     }
 
                     // 回收：预热模式下仅回收离线设备（在线常驻）；非预热模式按空闲超时回收
-                    for (String did : sinks.keySet()) {
+                    for (String key : sinks.keySet()) {
+                        String did = key.endsWith("|native") ? key.substring(0, key.length() - 7) : key;
                         boolean shouldRemove;
                         if (prewarm) {
                             shouldRemove = !isOnline(did);
@@ -137,10 +148,10 @@ public class HlsService {
                             // 否则每轮都被判定为「刚刚访问」，sink 永远无法空闲回收，
                             // 上游连接会一直占着摄像头，挤掉米家 App 等其它终端的观看。
                             // 用 0 表示「从未访问」，交由 janitorSeen 的宽限期决定回收时机。
-                            long last = lastAccess.getOrDefault(did, 0L);
-                            long seen = janitorSeen.getOrDefault(did, now);
+                            long last = lastAccess.getOrDefault(key, 0L);
+                            long seen = janitorSeen.getOrDefault(key, now);
                             if (now - last < idleMs) {
-                                janitorSeen.put(did, now);
+                                janitorSeen.put(key, now);
                                 shouldRemove = false;
                             } else if (now - seen < idleMs) {
                                 shouldRemove = false;
@@ -151,9 +162,9 @@ public class HlsService {
                         if (!shouldRemove) {
                             continue;
                         }
-                        HlsSink sink = sinks.remove(did);
-                        lastAccess.remove(did);
-                        janitorSeen.remove(did);
+                        HlsSink sink = sinks.remove(key);
+                        lastAccess.remove(key);
+                        janitorSeen.remove(key);
                         if (sink != null) {
                             hub.unsubscribe(did, sink);
                             sink.purge();
@@ -184,7 +195,16 @@ public class HlsService {
     }
 
     private HlsSink ensure(String did) {
-        HlsSink existing = sinks.get(did);
+        return ensure(did, false);
+    }
+
+    /**
+     * @param nativeHevc true=请求 HEVC 透传（客户端 VideoDecoder 支持 hvc1）；须同时满足全局开关
+     */
+    private HlsSink ensure(String did, boolean nativeHevc) {
+        boolean useNative = nativeHevc && NATIVE_HEVC_ENABLED;
+        String key = useNative ? did + "|native" : did;
+        HlsSink existing = sinks.get(key);
         if (existing != null) {
             return existing;
         }
@@ -192,15 +212,23 @@ public class HlsService {
         if (device == null) {
             throw ApiException.notFound("设备列表中未找到 did=" + did);
         }
-        return sinks.computeIfAbsent(did, d -> {
-            File dir = hlsRoot.resolve(d).toFile();
+        return sinks.computeIfAbsent(key, k -> {
+            // 透传 sink 用独立目录，避免与转码 sink 的 init.mp4/seg-N.m4s 互相覆盖
+            File dir = hlsRoot.resolve(useNative ? did + "_native" : did).toFile();
             dir.mkdirs();
-            HlsSink sink = new HlsSink(d, dir, effectiveWindow(), effectiveTargetSec(),
-                    effectiveAudio(), TRANSCODE_H264);
-            hub.subscribe(d, device.model(), connector.openerFor(device), sink);
-            log.info("摄像头 {} 开始 HLS(fMP4) 预览订阅", d);
+            boolean transcode = useNative ? false : TRANSCODE_H264;
+            HlsSink sink = new HlsSink(did, dir, effectiveWindow(), effectiveTargetSec(),
+                    effectiveAudio(), transcode);
+            hub.subscribe(did, device.model(), connector.openerFor(device), sink);
+            log.info("摄像头 {} 开始 HLS(fMP4) 预览订阅（{}）", did,
+                    useNative ? "H.265 透传·省 CPU" : transcode ? "H.264 转码" : "H.265 透传");
             return sink;
         });
+    }
+
+    /** 供诊断/测试：当前是否启用了自适应 HEVC 透传开关。 */
+    public boolean nativeHevcEnabled() {
+        return NATIVE_HEVC_ENABLED;
     }
 
     /**
@@ -247,7 +275,13 @@ public class HlsService {
      * 分片序号早于滑动窗口起点时 clamp 到窗口起点（旧片已被 muxer 删除，取不到属正常）。
      */
     public LiveChunk liveChunk(String did, Integer from, int maxSegs, long waitMs) throws InterruptedException {
-        return livePush(did, from, maxSegs, waitMs, true);
+        return liveChunk(did, from, maxSegs, waitMs, false);
+    }
+
+    /** 第四十三轮：nativeHevc=true 时走 H.265 透传 sink（客户端能解 HEVC 才传 true）。 */
+    public LiveChunk liveChunk(String did, Integer from, int maxSegs, long waitMs, boolean nativeHevc)
+            throws InterruptedException {
+        return livePush(did, from, maxSegs, waitMs, true, nativeHevc);
     }
 
     /**
@@ -257,34 +291,51 @@ public class HlsService {
      * 直接 MediaError）。首包仍由调用方用 {@code from=null} 取「init + 起播窗口」。
      */
     public LiveChunk liveSegments(String did, Integer from, int maxSegs, long waitMs) throws InterruptedException {
-        return livePush(did, from, maxSegs, waitMs, false);
+        return liveSegments(did, from, maxSegs, waitMs, false);
+    }
+
+    /** 第四十三轮：nativeHevc=true 时走 H.265 透传 sink。 */
+    public LiveChunk liveSegments(String did, Integer from, int maxSegs, long waitMs, boolean nativeHevc)
+            throws InterruptedException {
+        return livePush(did, from, maxSegs, waitMs, false, nativeHevc);
     }
 
     private LiveChunk livePush(String did, Integer from, int maxSegs, long waitMs, boolean includeInit)
             throws InterruptedException {
-        ensure(did);
+        return livePush(did, from, maxSegs, waitMs, includeInit, false);
+    }
+
+    private LiveChunk livePush(String did, Integer from, int maxSegs, long waitMs,
+                               boolean includeInit, boolean nativeHevc) throws InterruptedException {
+        HlsSink sink = ensure(did, nativeHevc);
+        String cacheKey = sinkKey(did, nativeHevc);
         long deadline = System.currentTimeMillis() + Math.max(1000, Math.min(waitMs, FIRST_SEGMENT_TIMEOUT_MS));
         while (true) {
-            LiveChunk chunk = tryBuildChunk(did, from, maxSegs, includeInit);
+            LiveChunk chunk = tryBuildChunk(sink, from, maxSegs, includeInit);
             if (chunk != null) {
-                touch(did);
+                touch(cacheKey);
                 return chunk;
             }
             if (System.currentTimeMillis() >= deadline) {
-                touch(did);
+                touch(cacheKey);
                 // 第四十轮诊断：首片超时时打印 sink 内部状态，一锤定音定位真机根因
-                HlsSink ds = sinks.get(did);
                 log.warn("[{}] HLS 首片超时诊断（{}）：{}", did,
-                        from == null ? "首包" : "续片", ds == null ? "无 sink" : ds.diagState());
+                        from == null ? "首包" : "续片", sink == null ? "无 sink" : sink.diagState());
                 return null;
             }
             Thread.sleep(400);
         }
     }
 
+    private static String sinkKey(String did, boolean nativeHevc) {
+        return nativeHevc ? did + "|native" : did;
+    }
+
     /** 单次尝试拼接；窗口内没有可用分片（或 init 未就绪）返回 null。 */
-    private LiveChunk tryBuildChunk(String did, Integer from, int maxSegs, boolean includeInit) {
-        HlsSink sink = sinks.get(did);
+    private LiveChunk tryBuildChunk(HlsSink sink, Integer from, int maxSegs, boolean includeInit) {
+        if (sink == null) {
+            return null;
+        }
         if (sink == null) {
             return null;
         }
@@ -388,17 +439,19 @@ public class HlsService {
 
     /** 用当前生效参数重建所有 sink（先退订清理旧 sink，再 ensure 新建）。 */
     private void rebuildAllSinks() {
-        List<String> dids = new ArrayList<>(sinks.keySet());
-        for (String did : dids) {
-            HlsSink old = sinks.remove(did);
-            lastAccess.remove(did);
-            janitorSeen.remove(did);
+        List<String> keys = new ArrayList<>(sinks.keySet());
+        for (String key : keys) {
+            boolean nativeKey = key.endsWith("|native");
+            String did = nativeKey ? key.substring(0, key.length() - 7) : key;
+            HlsSink old = sinks.remove(key);
+            lastAccess.remove(key);
+            janitorSeen.remove(key);
             if (old != null) {
                 hub.unsubscribe(did, old);
                 old.purge();
             }
             try {
-                ensure(did);
+                ensure(did, nativeKey);
             } catch (Throwable t) {
                 log.debug("摄像头 {} 重建 HLS sink 失败，下轮预热重试：{}", did, t.toString());
             }
@@ -412,7 +465,9 @@ public class HlsService {
             janitor.interrupt();
         }
         for (var e : sinks.entrySet()) {
-            hub.unsubscribe(e.getKey(), e.getValue());
+            String key = e.getKey();
+            String did = key.endsWith("|native") ? key.substring(0, key.length() - 7) : key;
+            hub.unsubscribe(did, e.getValue());
             e.getValue().purge();
         }
         sinks.clear();

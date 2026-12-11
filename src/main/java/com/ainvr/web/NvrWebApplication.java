@@ -21,9 +21,23 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 public class NvrWebApplication {
 
     public static void main(String[] args) {
-        // v2.3.1 第二十六轮：在任何 ffmpeg native 调用之前熄灭逐帧日志洪水。
+        long t0 = System.currentTimeMillis();
+        // v2.3.1 第四十三轮性能工程：分段计时日志，用于定位冷启动耗时（真机曾 122s）。
+        // 在任何 ffmpeg native 调用之前熄灭逐帧日志洪水。
         // 放在 Spring 启动前，避免早于本类的静态初始化（如 SnapshotDecoder）重新打开告警。
         FfmpegLogConfig.install();
-        SpringApplication.run(NvrWebApplication.class, args);
+        long t1 = System.currentTimeMillis();
+        System.out.println("[boot-perf] FfmpegLogConfig.install=" + (t1 - t0) + "ms");
+        var ctx = SpringApplication.run(NvrWebApplication.class, args);
+        long t2 = System.currentTimeMillis();
+        System.out.println("[boot-perf] SpringApplication.run=" + (t2 - t1) + "ms, total=" + (t2 - t0) + "ms");
+        // 主动触发 FFmpeg native 加载计时（首帧解码时才加载会让首次预览更慢）
+        long t3 = System.currentTimeMillis();
+        try {
+            org.bytedeco.ffmpeg.global.avcodec.avcodec_version();
+        } catch (Throwable ignore) {
+        }
+        System.out.println("[boot-perf] ffmpeg native first-touch(after context)="
+                + (System.currentTimeMillis() - t3) + "ms");
     }
 }

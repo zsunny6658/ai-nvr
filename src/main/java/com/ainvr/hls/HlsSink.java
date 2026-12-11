@@ -392,8 +392,14 @@ public final class HlsSink implements StreamSink {
      * ② videoPackets>0 但 waitKey=true → 卡在等 IDR；
      * ③ 有分片但 playlist 读不到 → muxer/BSF 写片问题。
      */
+    /** 第四十三轮：该 sink 是否在做 H.265→H.264 转码（供自适应透传测试/诊断断言）。 */
+    public boolean isTranscoding() {
+        return transcoder != null;
+    }
+
     public String diagState() {
         return "videoPackets=" + videoPackets.get()
+                + " transcode=" + (transcoder != null)
                 + " waitKey=" + waitKey
                 + " muxer=" + (muxer != null && muxer.ctx != null)
                 + " segs=" + playlistSegmentNumbers()
