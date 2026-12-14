@@ -3380,6 +3380,15 @@
         if (mode === 'compat') { return true; }
         if (mode === 'hls') { return false; }
         if (state.forceCompat) { return true; }
+        // v2.3.1 第四十五轮（手机高清根治）：此前这里靠 video.canPlayType(hvc1/mpegurl)
+        // 判断能力，而飞牛 App 的 WKWebView 这两个探测都返回空（见 3361 行注释自承），
+        // 于是 auto 模式直接返回 true 锁死兼容画面——第四十二轮才加的 canvas 直解
+        // 路径（WebCodecs VideoDecoder，不依赖 <video> 的 HEVC 声明）被这道老门槛
+        // 挡在门外，手机点预览从未尝试过高清。
+        // 修复：只要 canvas 直解管线可用（真机 hevc_native_ok 已证明 WebCodecs 具备），
+        // 就乐观走 canvas；挂载/解码真失败会由 canvasFail→autoFallbackToCompat 自动降级，
+        // 与应有行为一致。无 WebCodecs 的老浏览器仍按原 HEVC/HLS 判定。
+        if (canvasPipelineReady()) { return false; }
         if (nativeHlsSupported()) { return false; }
         return !hevcDecodeSupported();
     }
@@ -4492,6 +4501,11 @@
         reportClientDiag('preview_mount', 'path=' + path
             + ' mms=' + ('ManagedMediaSource' in self)
             + ' mse=' + (typeof self.MediaSource)
+            + ' webcodecs=' + (typeof VideoDecoder !== 'undefined' ? 1 : 0)
+            + ' mp4box=' + (window.MP4Box && typeof MP4Box.createFile === 'function' ? 1 : 0)
+            + ' hevcNative=' + (state.hevcNative === null ? 'na' : (state.hevcNative ? 1 : 0))
+            + ' canHvc=' + (function () { try { return !!document.createElement('video').canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"'); } catch (e) { return 0; } })()
+            + ' canHls=' + (function () { try { return !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'); } catch (e) { return 0; } })()
             + ' secure=' + (window.isSecureContext)
             + ' sdkHost=' + (document.body && document.body.classList.contains('sdk-host') ? 1 : 0)
             + ' ua=' + navigator.userAgent.slice(0, 300));

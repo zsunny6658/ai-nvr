@@ -209,12 +209,13 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
 <nav class="topnav">
   <div class="container topnav-inner">
     <a class="brand" href="#top">
-      <img src="images/icon.png?v=2" alt="aiNVR">aiNVR<span class="ver">v2.3.0</span>
+      <img src="images/icon.png?v=2" alt="aiNVR">aiNVR<span class="ver">v2.3.1</span>
     </a>
     <div class="topnav-links">
       <a href="#features">功能特性</a>
       <a href="#screenshots">界面预览</a>
       <a href="#quickstart">快速开始</a>
+      <a href="privacy.html">隐私政策</a>
       <a class="btn-nav" href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">下载</a>
     </div>
   </div>
@@ -230,7 +231,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
         <span>Java 17</span><span>Spring Boot 3</span><span>Netty</span><span>JavaCV (FFmpeg)</span><span>ONNX Runtime</span><span>飞牛 fnOS fpk</span>
       </div>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">下载 v2.3.0</a>
+        <a class="btn btn-primary" href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">下载 v2.3.1</a>
         <a class="btn btn-ghost" href="https://github.com/zsunny6658/ai-nvr" target="_blank" rel="noopener">查看源码</a>
       </div>
     </div>
@@ -285,9 +286,24 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
         <p>访问密码门禁、一键解锁链接、API 密钥只存 SHA-256 摘要；会话凭据 AES-GCM 加密本地存储。</p>
       </div>
       <div class="feat">
+        <div class="ico">🏠</div>
+        <h3>Home Assistant 联动</h3>
+        <p>内置 MQTT 客户端，一次配置把全部摄像头注册进 HA（画面实体 + 人 / 车 / 宠物 / 画面变动传感器），AI 识别结果直接驱动自动化，无需逐台直连、无需 HACS / Frigate。</p>
+      </div>
+      <div class="feat">
+        <div class="ico">🎤</div>
+        <h3>对讲喊话</h3>
+        <p>实时预览页一键喊话，本机麦克风声音经摄像头扬声器播出，复用当前取流连接、不新增通道。</p>
+      </div>
+      <div class="feat">
+        <div class="ico">🎯</div>
+        <h3>云台预置位与双摄</h3>
+        <p>读取米家「常看位置」一键转到；双摄机型自动增加副镜头通道，预览 / 录像 / 回放独立工作；AI 事件快照按日期 / 摄像头自动归档。</p>
+      </div>
+      <div class="feat">
         <div class="ico">🎛️</div>
         <h3>监控台界面</h3>
-        <p>深色监控台主题为默认，浅色一键切换；桌面侧栏 / 移动端底部导航，未处理事件红点提醒。</p>
+        <p>深色监控台为默认，浅色 / 跟随系统三态可切换；桌面侧栏 / 移动端底部导航，飞牛桌面目录选择器与「在文件管理中打开」深度融合。</p>
       </div>
       <div class="feat">
         <div class="ico">📦</div>
@@ -364,6 +380,7 @@ curl -H "X-API-Key: ainvr_xxxxxxxx" \
         <a href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">版本下载</a>
         <a href="#features">功能特性</a>
         <a href="#quickstart">快速开始</a>
+        <a href="privacy.html">隐私政策</a>
       </div>
     </div>
     <div class="foot-bottom">

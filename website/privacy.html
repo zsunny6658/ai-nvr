@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>隐私政策 · aiNVR</title>
+<meta name="description" content="aiNVR 隐私政策：录像、识别与事件数据全部留在本地，凭据加密存储，无第三方数据收集。">
+<link rel="icon" type="image/png" href="images/icon.png?v=2">
+<style>
+:root{
+  --bg:#0b0f14;--bg-soft:#0f151d;--panel:#121a24;--panel-2:#161f2b;
+  --line:#1f2b3a;--line-soft:#18222e;--text:#e6edf3;--text-dim:#8b98a9;
+  --accent:#2dd4bf;--accent-2:#38bdf8;--accent-soft:rgba(45,212,191,.12);
+  --radius:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  line-height:1.75;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.container{max-width:860px;margin:0 auto;padding:0 24px}
+.topnav{position:sticky;top:0;z-index:50;background:rgba(11,15,20,.82);
+  backdrop-filter:blur(12px);border-bottom:1px solid var(--line-soft)}
+.topnav-inner{display:flex;align-items:center;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:var(--text)}
+.brand img{width:28px;height:28px;border-radius:7px}
+.brand .ver{font-size:11px;font-weight:600;color:var(--accent);
+  background:var(--accent-soft);border:1px solid rgba(45,212,191,.3);
+  padding:1px 8px;border-radius:999px;margin-left:2px}
+.back{margin-left:auto;color:var(--text-dim);font-size:14px}
+.page-head{padding:56px 0 24px}
+.page-head .eyebrow{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:2px;text-transform:uppercase}
+.page-head h1{font-size:36px;font-weight:800;margin-top:8px}
+.page-head p{color:var(--text-dim);margin-top:12px;font-size:15px}
+.content{padding:12px 0 72px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:26px 28px;margin-bottom:18px}
+.card h2{font-size:19px;font-weight:700;margin-bottom:12px;padding-left:12px;border-left:3px solid var(--accent)}
+.card h3{font-size:15px;font-weight:700;margin:18px 0 6px;color:var(--text)}
+.card p,.card li{color:var(--text-dim);font-size:14.5px}
+.card p{margin:8px 0}
+.card ul{margin:8px 0 8px 20px}
+.card li{margin:5px 0}
+.hl{color:var(--accent);font-weight:600}
+.note{background:var(--accent-soft);border:1px solid rgba(45,212,191,.25);
+  border-radius:10px;padding:14px 18px;color:var(--text);font-size:14px;margin-top:10px}
+.tbl{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+.tbl th,.tbl td{border:1px solid var(--line);padding:10px 12px;text-align:left;color:var(--text-dim);vertical-align:top}
+.tbl th{background:var(--panel-2);color:var(--text);font-weight:600;width:32%}
+footer{border-top:1px solid var(--line-soft);padding:28px 0 40px;color:var(--text-dim);font-size:13px}
+footer .foot-inner{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<nav class="topnav">
+  <div class="container topnav-inner">
+    <a class="brand" href="index.html">
+      <img src="images/icon.png?v=2" alt="aiNVR">aiNVR<span class="ver">v2.3.1</span>
+    </a>
+    <a class="back" href="index.html">← 返回首页</a>
+  </div>
+</nav>
+
+<header class="page-head">
+  <div class="container">
+    <div class="eyebrow">Privacy Policy</div>
+    <h1>隐私政策</h1>
+    <p>生效版本：v2.3.1 · 最近更新：2026 年 12 月 · aiNVR 为非官方第三方产品，与小米 / 米家无关联。</p>
+  </div>
+</header>
+
+<main class="content container">
+
+  <div class="card">
+    <h2>我们的基本原则</h2>
+    <p>aiNVR 是一款部署在<strong>你自己的 NAS / 服务器</strong>上的本地网络录像机。设计目标就是让录像、识别与事件数据尽可能<strong class="hl">留在本地</strong>，不经过任何第三方服务器中转。本应用没有账号系统、没有用户追踪、没有广告 SDK，也不向开发者回传你的监控数据。</p>
+    <div class="note">简单说：画面与录像只存在你自己的设备上；应用开发者无法访问你的摄像头画面、录像文件或个人信息。</div>
+  </div>
+
+  <div class="card">
+    <h2>我们收集和处理哪些数据</h2>
+    <table class="tbl">
+      <tr><th>米家账号凭据</th><td>仅在你主动登录时用于与米家云端鉴权、建立摄像头私有协议直连。会话凭据经 AES-GCM 加密保存在你的设备本地（<code>.ainvr/session.json</code>），不上传、不共享给你的任何外部方。</td></tr>
+      <tr><th>摄像头画面 / 录像 / 事件</th><td>取流、AI 识别（人 / 车 / 宠物）、变动侦测、录像与快照全部在你的设备上完成与保存。本地 AI 模型下载后完全离线运行，画面不会发送给任何云端识别服务。</td></tr>
+      <tr><th>访问密码与令牌</th><td>访问密码使用 PBKDF2-HMAC-SHA256 加盐派生，落盘仅存盐与哈希、无明文；API 密钥只保存 SHA-256 摘要。均不离开你的设备。</td></tr>
+      <tr><th>Home Assistant / MQTT</th><td>仅当你主动开启并填写自建 MQTT broker 后，才会向该 broker 发布摄像头实体状态与 AI 事件。目标是<strong>你自己的</strong>智能家居系统，应用不连接任何第三方 MQTT 服务。</td></tr>
+      <tr><th>事件通知（Webhook / 邮件）</th><td>仅当你主动配置后，向你指定的 Webhook 地址或 SMTP 邮箱发送事件通知。内容由你决定，应用不代收、不中转。</td></tr>
+      <tr><th>诊断与反馈</th><td>「帮助与反馈」里的诊断报告、Issue 上报<strong>完全由你手动触发</strong>；仅在你点击上报时，才把当时选择的诊断信息发送到你选择的目标平台（Gitee / GitHub）。应用不会在后台自动上报。</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>网络访问说明</h2>
+    <h3>必要的云端连接</h3>
+    <p>为了让你无需刷固件、无需开启 RTSP 即可直连小米摄像头，应用需要访问米家云端完成登录鉴权与设备发现（用于获取设备列表、建立 P2P / 私有协议连接所需的凭据）。这是实现核心功能所必需的，连接目标为小米 / 米家官方服务。</p>
+    <h3>不存在的连接</h3>
+    <ul>
+      <li>没有统计分析、埋点或行为追踪；</li>
+      <li>没有广告或第三方推送 SDK；</li>
+      <li>没有应用开发者运营的服务器收集你的任何数据；</li>
+      <li>AI 识别在本地运行，不调用任何云端图像识别 API。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>数据存储与安全</h2>
+    <p>所有数据都存放在你部署本应用的设备上：录像与事件快照位于你选择的授权目录，配置与凭据位于应用数据目录。你可以随时通过「设置 → 配置备份」导出或清除这些数据。</p>
+    <p>应用提供访问密码门禁、局域网访问令牌、RTSP 可选令牌等多层保护。数据是否可被局域网内其他设备访问，取决于你自己的网络与密码配置。</p>
+    <div class="note">请妥善保管你的米家账号凭据与访问密码。aiNVR 无法替你找回，也不会将它们发送到任何地方。</div>
+  </div>
+
+  <div class="card">
+    <h2>第三方组件</h2>
+    <p>本应用基于开源项目 <a href="https://gitee.com/indsvr/i-nvr" target="_blank" rel="noopener">i-nvr（by IndSvr，GPL-2.0）</a> 深度二次开发，并以 GPL-2.0 许可开源发行。所用依赖（如 FFmpeg / JavaCV、ONNX Runtime、Paho MQTT、mp4box.js 等）均为公开开源组件，按各自许可使用。你可以<a href="https://github.com/zsunny6658/ai-nvr" target="_blank" rel="noopener">查看源码</a>核实本页面所述的数据处理方式。</p>
+  </div>
+
+  <div class="card">
+    <h2>政策更新</h2>
+    <p>当应用功能发生变化、可能影响数据处理方式时，我们会同步更新本政策并提升版本号。本政策的生效版本与应用版本对应（当前 v2.3.1）。如有疑问，可通过项目仓库的 Issue 与我们联系。</p>
+  </div>
+
+</main>
+
+<footer>
+  <div class="container foot-inner">
+    <span>aiNVR · 本地优先的开源 NVR</span>
+    <span><a href="index.html">返回首页</a> · <a href="https://github.com/zsunny6658/ai-nvr" target="_blank" rel="noopener">GitHub</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -31,9 +31,21 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=109"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=110"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=109"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=110"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        // v2.3.1 第四十五轮回归锁：手机点预览从未走 canvas 的根因——老能力判定
+        // video.canPlayType(hvc1/mpegurl) 在飞牛 WKWebView 返回空导致 previewWantsCompat
+        // 直接锁死兼容画面。修复：canvasPipelineReady() 为真时乐观尝试 canvas。
+        {
+            int fn = js.indexOf("function previewWantsCompat()");
+            assertTrue(fn >= 0, "previewWantsCompat 应存在");
+            String body = js.substring(fn, js.indexOf("\n    }", fn));
+            assertTrue(body.indexOf("canvasPipelineReady()") < body.indexOf("nativeHlsSupported()"),
+                    "canvas 直解能力判定必须先于 video.canPlayType 老判定（否则手机被锁兼容画面）");
+        }
+        assertTrue(js.contains("webcodecs=' + (typeof VideoDecoder"),
+                "preview_mount 诊断须上报 WebCodecs 能力（定位手机能否走 canvas）");
         // v2.3.1 第四十四轮回归锁：续片 off-by-one 根治（此前 to+1 双重跳片→健康直播被误判中断→降级兼容画面）
         assertTrue(js.contains("roll.from = got.to;"), "live.mp4 续取必须传已收最后一片 to，不得再 +1（跳片误判中断）");
         assertTrue(html.contains("id=\"previewCanvas\"") && html.contains("id=\"pbCanvas\"")
