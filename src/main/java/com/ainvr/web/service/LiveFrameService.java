@@ -40,8 +40,9 @@ public class LiveFrameService {
 
     private static final Logger log = LoggerFactory.getLogger(LiveFrameService.class);
 
-    /** JPEG 编码最小间隔（4fps）。 */
-    private static final long FRAME_INTERVAL_MS = 250L;
+    /** JPEG 编码最小间隔（5fps）。移动端只走兼容帧，适度提帧改善流畅度；
+        仍保留节流避免高频 MJPEG 编码压垮 NAS（多路常驻订阅）。 */
+    private static final long FRAME_INTERVAL_MS = 200L;
     /** 输出画面最大宽度，等比缩小以省带宽与编码开销。 */
     private static final int MAX_WIDTH = 640;
     /** 冷启动等首帧上限。 */

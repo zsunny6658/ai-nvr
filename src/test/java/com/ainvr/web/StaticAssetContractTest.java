@@ -31,18 +31,28 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=110"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=111"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=110"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
-        // v2.3.1 第四十五轮回归锁：手机点预览从未走 canvas 的根因——老能力判定
-        // video.canPlayType(hvc1/mpegurl) 在飞牛 WKWebView 返回空导致 previewWantsCompat
-        // 直接锁死兼容画面。修复：canvasPipelineReady() 为真时乐观尝试 canvas。
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=111"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        // v2.3.1 第四十六轮回归锁：移动端 WKWebView 的 WebCodecs VideoDecoder 崩溃/黑屏，
+        // 必须禁用 canvas 直解、auto 模式走兼容画面；桌面保留 canvas。真机铁证：
+        // iPhone iOS18.7 飞牛 App canvas 挂载成功后数秒 WebContent 崩溃（闪退），回放 HEVC 黑屏。
+        assertTrue(js.contains("function isMobileWebView()"), "缺少移动端 WebView 判定（canvas 闪退根因）");
+        assertTrue(js.contains("function canvasAllowed()"), "缺少 canvasAllowed 门禁（移动端须禁 canvas）");
+        assertTrue(js.contains("return !isMobileWebView() && canvasPipelineReady();"),
+                "canvasAllowed 必须排除移动端（否则手机 WebCodecs 崩溃/黑屏）");
+        assertTrue(js.contains("if (isMobileWebView()) { return true; }"),
+                "移动端 auto 模式必须走兼容画面（video 会被系统全屏接管）");
+        assertTrue(js.contains("if (isMobileWebView()) { return false; }"),
+                "移动端禁止自动回升探测（否则把稳定兼容画面推回闪退路径）");
+        assertTrue(js.contains("首帧超时（14s 无画面）"), "canvas 首帧看门狗缺失（解码不出帧会永久黑屏）");
+        // 桌面 canvas 仍优先：判定顺序 canvasAllowed 先于 video.canPlayType 老判定
         {
             int fn = js.indexOf("function previewWantsCompat()");
             assertTrue(fn >= 0, "previewWantsCompat 应存在");
             String body = js.substring(fn, js.indexOf("\n    }", fn));
-            assertTrue(body.indexOf("canvasPipelineReady()") < body.indexOf("nativeHlsSupported()"),
-                    "canvas 直解能力判定必须先于 video.canPlayType 老判定（否则手机被锁兼容画面）");
+            assertTrue(body.indexOf("canvasAllowed()") < body.indexOf("nativeHlsSupported()"),
+                    "canvas 直解能力判定必须先于 video.canPlayType 老判定（桌面保持高清）");
         }
         assertTrue(js.contains("webcodecs=' + (typeof VideoDecoder"),
                 "preview_mount 诊断须上报 WebCodecs 能力（定位手机能否走 canvas）");

@@ -3385,10 +3385,15 @@
         // 于是 auto 模式直接返回 true 锁死兼容画面——第四十二轮才加的 canvas 直解
         // 路径（WebCodecs VideoDecoder，不依赖 <video> 的 HEVC 声明）被这道老门槛
         // 挡在门外，手机点预览从未尝试过高清。
-        // 修复：只要 canvas 直解管线可用（真机 hevc_native_ok 已证明 WebCodecs 具备），
-        // 就乐观走 canvas；挂载/解码真失败会由 canvasFail→autoFallbackToCompat 自动降级，
-        // 与应有行为一致。无 WebCodecs 的老浏览器仍按原 HEVC/HLS 判定。
-        if (canvasPipelineReady()) { return false; }
+        // 第四十六轮修正：桌面 WebCodecs 稳定，仍乐观走 canvas；但移动端 WKWebView 的
+        // VideoDecoder 实测会崩溃/黑屏（真机铁证），故 canvasAllowed() 在移动端返回 false，
+        // 移动端回落到下面的 HEVC/HLS 判定——宿主不支持时最终落到兼容画面（稳定）。
+        if (canvasAllowed()) { return false; }
+        // 第四十六轮：移动端 auto 模式直接走兼容画面。canPlayType 虽报 canHls=true，
+        // 但飞牛 App 宿主的任何 <video>（MMS/原生 HLS）播放在真机上都会被系统播放器
+        // 接管全屏；canvas 又会崩溃/黑屏。auto 模式只有 <img> 兼容帧是稳定、不全屏的。
+        // 用户手动选「HLS」仍尊重（想要带声音的全屏高清可自行切）。
+        if (isMobileWebView()) { return true; }
         if (nativeHlsSupported()) { return false; }
         return !hevcDecodeSupported();
     }
@@ -3439,7 +3444,9 @@
             img.src = u;
         }
         tick();
-        state.compatTimer = setInterval(tick, 450);
+        // 第四十六轮：移动端只走兼容帧，轮询加密到 180ms（服务端节流 200ms≈5fps），
+        // 让移动端尽量流畅；同时覆盖服务端实际出帧节奏，避免 450ms 漏帧。
+        state.compatTimer = setInterval(tick, isMobileWebView() ? 180 : 300);
         var badge = $('liveBadge');
         if (badge) { badge.querySelector('span').textContent = '兼容画面'; }
         // PTZ 临时跟手模式不覆盖"云台「上」已发出"的操作反馈
@@ -3484,8 +3491,11 @@
         scheduleHlsProbe();
     }
 
-    /** 浏览器既无原生 HLS 又无 HEVC 解码时，重试必然失败，不安排探测。 */
+    /** 浏览器既无原生 HLS 又无 HEVC 解码时，重试必然失败，不安排探测。
+        第四十六轮：移动端不探测——canvas 会崩溃/黑屏、video 会被系统全屏接管，
+        回升只会把稳定的兼容画面重新推回不可用路径，故直接禁用自动回升探测。 */
     function hlsProbeCapable() {
+        if (isMobileWebView()) { return false; }
         return nativeHlsSupported() || hevcDecodeSupported();
     }
 
@@ -3883,6 +3893,25 @@
             && window.MP4Box && typeof MP4Box.createFile === 'function';
     }
 
+    /* v2.3.1 第四十六轮：移动端 WebView 禁用 WebCodecs canvas 直解。
+       真机铁证（iPhone iOS 18.7 / 飞牛 App 1.38.4）：canvas 挂载成功（webcodecs=1 mp4box=1），
+       但 iOS WKWebView 的 VideoDecoder 解码数秒后 WebContent 进程崩溃 → App 闪退；
+       回放侧 HEVC configure 返回 supported 却解不出帧且不报错 → 永久黑屏。
+       这是 WebKit 系统层缺陷，JS 无法规避。而该宿主 <video> 播放会被系统播放器接管全屏。
+       故移动端只走兼容画面（<img> 轮询服务端解码 JPEG，稳定、不闪退、不全屏）。
+       桌面（Mac/Windows 浏览器）WebCodecs 稳定，保留 canvas 高清直解。
+       判定：触屏移动 UA；iPadOS 桌面模式 UA 含 Macintosh 但 maxTouchPoints>1 也算移动。 */
+    function isMobileWebView() {
+        var ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod|Android|Mobile|windows phone/i.test(ua)) { return true; }
+        return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+    }
+
+    /** 是否允许走 WebCodecs canvas 直解：桌面且管线就绪。 */
+    function canvasAllowed() {
+        return !isMobileWebView() && canvasPipelineReady();
+    }
+
     /** 第四十三轮：一次性异步探测 VideoDecoder 能否解 HEVC，结果缓存供 WS 能力声明用。 */
     function probeHevcNative() {
         if (state.hevcNative !== null) { return state.hevcNative; }
@@ -3954,6 +3983,7 @@
         if (!s) { return; }
         state.liveCanvas = null;
         s.stopped = true;
+        if (s.firstWatch) { clearTimeout(s.firstWatch); s.firstWatch = null; }
         stopLiveMms(); // 第四十二轮：canvas 与 MMS 会话互斥，切路径时一并清理
         if (s.ws) { try { s.ws.close(); } catch (e) {} }
         if (s.dec) { try { s.dec.close(); } catch (e) {} }
@@ -3986,7 +4016,8 @@
             cv.width = frame.displayWidth;
             cv.height = frame.displayHeight;
             $('previewLoading').hidden = true;
-            // 首帧已出：撤销首帧看门狗（超时降级不再适用）
+            // 首帧已出：撤销 canvas 专属看门狗 + video 路径看门狗
+            if (sess.firstWatch) { clearTimeout(sess.firstWatch); sess.firstWatch = null; }
             if (state.previewWatch) { clearTimeout(state.previewWatch); state.previewWatch = null; }
         }
         try { cv.getContext('2d').drawImage(frame, 0, 0); } catch (e) { /* 帧可能已释放 */ }
@@ -4002,7 +4033,7 @@
     }
 
     function mountPreviewCanvas(video, did) {
-        if (!canvasPipelineReady()) { return false; }
+        if (!canvasAllowed()) { return false; }
         stopLiveCanvas();
         var cv = $('previewCanvas');
         if (!cv) { return false; }
@@ -4013,6 +4044,13 @@
         video.hidden = true;
         cv.hidden = false;
         $('previewLoading').hidden = false;
+        // 第四十六轮：canvas 专属首帧看门狗。WebCodecs 解不出帧且 error 回调不触发时
+        // （真机黑屏症状），14s 无帧自动降级，避免永久黑屏。
+        sess.firstWatch = setTimeout(function () {
+            if (!sess.stopped && !sess.gotFrame) {
+                canvasFail(did, sess, '首帧超时（14s 无画面）');
+            }
+        }, 14000);
         sess.mp4.onReady = function (info) {
             if (sess.stopped) { return; }
             var vt = null;
@@ -4069,6 +4107,7 @@
         if (!s) { return; }
         state.vodCanvas = null;
         s.stopped = true;
+        if (s.firstWatch) { clearTimeout(s.firstWatch); s.firstWatch = null; }
         if (s.raf) { cancelAnimationFrame(s.raf); }
         if (s.abort) { try { s.abort.abort(); } catch (e) {} }
         if (s.dec) { try { s.dec.close(); } catch (e) {} }
@@ -4084,7 +4123,7 @@
      * 过期帧立即 close 释放；取流/解码快于实时时按水位线暂停解码防内存膨胀。
      */
     function startCanvasVod(opts) {
-        if (!canvasPipelineReady()) { return null; }
+        if (!canvasAllowed()) { return null; }
         stopVodCanvas();
         var cv = document.getElementById(opts.canvasId);
         if (!cv) { return null; }
@@ -4097,6 +4136,13 @@
             onFirstFrame: opts.onFirstFrame, onTime: opts.onTime, onEnded: opts.onEnded, onError: opts.onError
         };
         state.vodCanvas = sess;
+        // 第四十六轮：回放 canvas 首帧看门狗。HEVC configure 报错成功却解不出帧时
+        // （真机永久黑屏症状），14s 无帧自动走 onError 回退 MMS/直链。
+        sess.firstWatch = setTimeout(function () {
+            if (!sess.stopped && !sess.gotFrame) {
+                vodCanvasFail(sess, '首帧超时（14s 无画面）');
+            }
+        }, 14000);
         sess.currentTime = function () {
             return sess.playing ? sess.clock + (performance.now() - sess.base) / 1000 * sess.rate : sess.clock;
         };
@@ -4178,6 +4224,7 @@
             if (pick >= 0) {
                 if (!sess.gotFrame) {
                     sess.gotFrame = true;
+                    if (sess.firstWatch) { clearTimeout(sess.firstWatch); sess.firstWatch = null; }
                     sess.cv.width = sess.frames[pick].frame.displayWidth;
                     sess.cv.height = sess.frames[pick].frame.displayHeight;
                     if (opts.onFirstFrame) { opts.onFirstFrame(sess); }
@@ -4448,7 +4495,7 @@
         var didM = /hls\/([^\/?]+)\/index\.m3u8/.exec(url || '');
         // v2.3.1 第四十二轮：canvas 直解优先（全平台统一）——WebCodecs 硬解 + canvas 贴帧，
         // 不经过任何媒体元素，系统播放器无从接管；失败自动回退 MMS/原链路。
-        if (didM && canvasPipelineReady()) {
+        if (didM && canvasAllowed()) {
             var cr = mountPreviewCanvas(video, didM[1]);
             if (cr) { reportMountPath('canvas'); return cr; }
         }
@@ -6044,8 +6091,9 @@
         var purl = withToken('api/recordings/' + encodeURIComponent(name));
         stopVodMms(); // 单会话槽：回放页与弹层共用
         stopVodCanvas(); // 第四十二轮：canvas 会话同样单槽
-        // v2.3.1 第四十二轮：弹层回放同样走 canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        if (canvasPipelineReady()) {
+        // v2.3.1 第四十二轮：弹层回放走 canvas 直解；第四十六轮：仅桌面（移动端 WKWebView
+        // 的 VideoDecoder 崩溃/黑屏，回退 MMS/直链）
+        if (canvasAllowed()) {
             var csess = startCanvasVod({
                 canvasId: 'playerCanvas', url: purl, offsetSec: 0,
                 onFirstFrame: function () { $('playerVideo').hidden = true; },
@@ -6501,7 +6549,8 @@
         var vodUrl = withToken('api/recordings/' + encodeURIComponent(s.name));
         // v2.3.1 第四十二轮：全平台 canvas 直解回放——App 宿主任何 <video> 播放都会被
         // 系统播放器接管全屏；canvas 不是媒体元素，彻底绕开。失败回退原链路。
-        if (canvasPipelineReady()) {
+        // 第四十六轮：仅桌面 canvas；移动端 WKWebView 的 VideoDecoder 崩溃/黑屏，回退 MMS。
+        if (canvasAllowed()) {
             var csess = startCanvasVod({
                 canvasId: 'pbCanvas', url: vodUrl,
                 offsetSec: pb.pendingOffset || 0,

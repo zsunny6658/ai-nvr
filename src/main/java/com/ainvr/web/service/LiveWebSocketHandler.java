@@ -178,6 +178,10 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                 Thread.currentThread().interrupt();
             } catch (IOException e) {
                 // 客户端断开：静默结束
+            } catch (IllegalStateException e) {
+                // 第四十六轮：isOpen() 检查后 session 被并发关闭（客户端 WebContent 崩溃时
+                // 常见），sendMessage 抛 IllegalStateException。属正常断连竞态，静默结束，
+                // 避免异常堆栈刷屏。
             } finally {
                 stop();
             }
