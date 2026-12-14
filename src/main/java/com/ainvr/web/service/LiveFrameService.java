@@ -44,7 +44,8 @@ public class LiveFrameService {
         仍保留节流避免高频 MJPEG 编码压垮 NAS（多路常驻订阅）。 */
     private static final long FRAME_INTERVAL_MS = 200L;
     /** 输出画面最大宽度，等比缩小以省带宽与编码开销。 */
-    private static final int MAX_WIDTH = 640;
+    /** 兼容帧最长边（宽）上限。第四十七轮：640→1280，移动端预览是常态通道，清晰度优先；1280 宽已覆盖手机屏物理像素（约 390×3）。 */
+    private static final int MAX_WIDTH = 1280;
     /** 冷启动等首帧上限。 */
     private static final long FIRST_FRAME_TIMEOUT_MS = 20_000L;
     /** 无人取帧超过该时长即回收订阅与解码器。 */

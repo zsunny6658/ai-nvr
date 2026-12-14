@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_H264;
 import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_HEVC;
 import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_ID_MJPEG;
+import static org.bytedeco.ffmpeg.global.avcodec.AV_CODEC_FLAG_QSCALE;
 import static org.bytedeco.ffmpeg.global.avcodec.av_new_packet;
 import static org.bytedeco.ffmpeg.global.avcodec.av_packet_alloc;
 import static org.bytedeco.ffmpeg.global.avcodec.av_packet_free;
@@ -30,6 +31,7 @@ import static org.bytedeco.ffmpeg.global.avcodec.avcodec_send_frame;
 import static org.bytedeco.ffmpeg.global.avcodec.avcodec_send_packet;
 import static org.bytedeco.ffmpeg.global.avutil.AV_LOG_ERROR;
 import static org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_YUVJ420P;
+import static org.bytedeco.ffmpeg.global.avutil.FF_QP2LAMBDA;
 import static org.bytedeco.ffmpeg.global.avutil.av_frame_alloc;
 import static org.bytedeco.ffmpeg.global.avutil.av_frame_free;
 import static org.bytedeco.ffmpeg.global.avutil.av_frame_get_buffer;
@@ -220,6 +222,10 @@ public final class LiveFrameDecoder {
             enc.height(outH);
             enc.pix_fmt(AV_PIX_FMT_YUVJ420P);
             enc.time_base(new AVRational().num(1).den(25));
+            // 第四十七轮：显式设高质量（qscale 3 ≈ JPEG 质量 ~88）。此前未设，走 FFmpeg
+            // MJPEG 默认档，预览作为移动端唯一常态通道后用户反馈清晰度不足。
+            enc.flags(enc.flags() | AV_CODEC_FLAG_QSCALE);
+            enc.global_quality(FF_QP2LAMBDA * 3);
             int rc = avcodec_open2(enc, jpegCodec, (org.bytedeco.ffmpeg.avutil.AVDictionary) null);
             if (rc < 0) {
                 throw new IllegalStateException("打开 MJPEG 编码器失败：" + ffmpegError(rc));

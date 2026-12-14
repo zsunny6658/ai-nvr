@@ -3419,17 +3419,24 @@
         var seq = ++state.compatSeq;
         var n = 0;
         state.compatFails = 0;
+        crumb('compat-start ' + did);
+        reportMountPath('compat'); // 第四十七轮：兼容路径也上报挂载（此前仅 canvas/mms/mse 有）
         img.hidden = false;
         $('compatBadge').hidden = false;
         if (state.compatAuto) {
-            $('compatBadge').textContent = '兼容画面 · 稍后自动尝试高清';
+            // 第四十七轮：移动端已禁自动回升，此文案只在桌面探测等待期出现；简化不再提高清
+            $('compatBadge').textContent = '兼容画面';
         }
         $('previewVideo').hidden = true;
         $('previewHint').hidden = true;
         $('previewLoading').hidden = true;
-        img.onload = function () { state.compatFails = 0; };
+        img.onload = function () {
+            state.compatFails = 0;
+            if (n === 1) { crumb('compat-ok ' + did); } // 首帧成功才记，避免 5fps 刷爆 localStorage
+        };
         img.onerror = function () {
             state.compatFails++;
+            crumb('compat-err#' + state.compatFails);
             if (state.compatFails === 4 && state.compatSeq === seq) {
                 showPreviewHint('兼容画面取帧失败：请确认摄像头在线、米家账号已登录，稍后重试；'
                     + '也可把「画面」切回 HLS 高清，或在局域网用下方 RTSP 地址播放。');
@@ -3451,7 +3458,7 @@
         if (badge) { badge.querySelector('span').textContent = '兼容画面'; }
         // PTZ 临时跟手模式不覆盖"云台「上」已发出"的操作反馈
         if (!quiet) {
-            setPtzStatus('兼容画面模式：以 JPEG 连续帧显示（约 2 帧/秒、无声音），不依赖浏览器 HEVC 解码；云台控制仍可用。');
+            setPtzStatus('兼容画面模式：以 JPEG 连续帧显示（约 5 帧/秒），云台控制仍可用。');
         }
     }
 
@@ -3488,6 +3495,7 @@
     function markAutoCompat() {
         state.forceCompat = true;
         state.compatAuto = true;
+        crumb('auto-compat');
         scheduleHlsProbe();
     }
 
@@ -3525,6 +3533,7 @@
         if (document.hidden) { scheduleHlsProbe(); return; } // 页面在后台：推迟，避免白白建立 HLS 订阅
         state.probeBackoff++;
         state.probing = true;
+        crumb('probe-rank' + state.probeBackoff);
         // 临时解锁：previewWantsCompat() 才会重新选 HLS；失败经首帧看门狗重新登记
         state.forceCompat = false;
         var c = findDevice(state.previewDid);
@@ -3538,7 +3547,7 @@
        操作时临时把 compatFrame 盖到 video 上，连续 4 秒无操作后自动切回 HLS。
        关键：不销毁 / 重建 HLS 会话，video 只是 hidden，切回无需重连、无黑屏。 */
     var PTZ_COMPAT_HOLD_MS = 4000;
-    var COMPAT_BADGE_TEXT = '兼容画面 · 低帧率 / 无声音';
+    var COMPAT_BADGE_TEXT = '兼容画面'; // 第四十七轮：预览是常态通道，不再提示低帧率/无声音（用户反馈）
 
     function ptzCompatEligible() {
         var sel = $('previewMode');
@@ -4561,6 +4570,7 @@
     /* 预览看门狗回调：销毁旧会话并清理 video，再按当前能力重新挂载，随后重建看门狗 */
     function remountPreview(video, url) {
         stopPreviewWatchdog();
+        crumb('wd-remount');
         if (state.hls) { try { state.hls.destroy(); } catch (e) {} state.hls = null; }
         video.pause();
         video.removeAttribute('src');
@@ -4599,6 +4609,8 @@
         cancelPtzCompat(); // 换设备 / 重开预览时清掉上一次的临时跟手状态
         state.previewDid = did;
         state.forceCompat = false;
+        state.mountPathReported = false; // 第四十七轮：每次打开预览都上报一次挂载路径
+        crumb('open ' + did);
         resetHlsProbe(); // 第四十一轮：重开预览清掉上一次的自动回升登记
         state.recoveredOnce = false;
         $('previewTitle').textContent = '实时预览 · ' + c.name;
@@ -4634,6 +4646,7 @@
         $('previewHint').hidden = true;
         $('previewLoading').hidden = false;
 
+        crumb('apply ' + did + ' compat=' + previewWantsCompat());
         if (previewWantsCompat()) {
             startCompatMode(did);
             return;
@@ -4809,11 +4822,35 @@
     /** 轻量客户端事件上报：落服务端应用日志（[client-diag] 前缀），失败静默。
         noRelock：诊断上报失败不应把用户踢回锁屏页。 */
     function reportClientDiag(event, detail) {
+        // 第四十七轮：首次上报时捎带上一会话的崩溃 breadcrumb（门口摄像头闪崩时
+        // JS 来不及上报，决策轨迹先落 localStorage，重启后由此拿到崩溃前最后动作）
+        var extra = '';
+        if (!state.prevCrumbsReported) {
+            state.prevCrumbsReported = true;
+            try {
+                var prev = localStorage.getItem('ainvr_crumb');
+                if (prev) { localStorage.removeItem('ainvr_crumb'); extra = ' | prevCrumb=' + prev.slice(0, 1500); }
+            } catch (e) { /* 隐私模式等忽略 */ }
+        }
+        crumb('diag ' + event + ' ' + String(detail || '').slice(0, 70));
         api('api/diagnostics/client-log', {
             method: 'POST',
             noRelock: true,
-            body: JSON.stringify({ event: event, detail: detail || '' })
+            body: JSON.stringify({ event: event, detail: (detail || '') + extra })
         }).catch(function () { /* 忽略 */ });
+    }
+
+    /* 崩溃 breadcrumb：预览路径决策同步写入 localStorage（环形 30 条）。App/WebContent
+       闪崩时上报来不及发出，但 localStorage 已落盘，下次会话第一条诊断会带回完整轨迹。 */
+    function crumb(msg) {
+        try {
+            var k = 'ainvr_crumb';
+            var list = [];
+            try { list = JSON.parse(localStorage.getItem(k) || '[]') || []; } catch (e) { list = []; }
+            list.push(Date.now() + '|' + msg);
+            if (list.length > 30) { list = list.slice(-30); }
+            localStorage.setItem(k, JSON.stringify(list));
+        } catch (e) { /* 忽略 */ }
     }
 
     function exitPreviewFullscreen(silent) {

@@ -31,9 +31,9 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=111"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=112"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=111"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=112"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
         // v2.3.1 第四十六轮回归锁：移动端 WKWebView 的 WebCodecs VideoDecoder 崩溃/黑屏，
         // 必须禁用 canvas 直解、auto 模式走兼容画面；桌面保留 canvas。真机铁证：
         // iPhone iOS18.7 飞牛 App canvas 挂载成功后数秒 WebContent 崩溃（闪退），回放 HEVC 黑屏。
@@ -56,6 +56,16 @@ class StaticAssetContractTest {
         }
         assertTrue(js.contains("webcodecs=' + (typeof VideoDecoder"),
                 "preview_mount 诊断须上报 WebCodecs 能力（定位手机能否走 canvas）");
+        // v2.3.1 第四十七轮回归锁：崩溃 breadcrumb（门口摄像头闪崩时 JS 来不及上报，
+        // 决策轨迹落 localStorage，下次会话第一条诊断带回）+ 兼容路径挂载上报
+        assertTrue(js.contains("function crumb("), "缺少崩溃 breadcrumb 机制（闪崩后无法定位崩溃前动作）");
+        assertTrue(js.contains("ainvr_crumb"), "breadcrumb 必须持久化到 localStorage（内存变量随崩溃丢失）");
+        assertTrue(js.contains("prevCrumb="), "首次诊断须捎带上一会话 breadcrumb");
+        assertTrue(js.contains("reportMountPath('compat')"), "兼容路径必须上报挂载（此前仅 canvas/mms 有，门口闪盲区）");
+        // 第四十七轮：预览是常态通道，去掉"无声音/低帧率"提示（用户明确不需要声音提示）
+        assertTrue(js.contains("var COMPAT_BADGE_TEXT = '兼容画面'"), "兼容角标不应再提示低帧率/无声音");
+        assertFalse(html.contains("低帧率 / 无声音"), "角标初始文案残留旧的无声音提示");
+        assertFalse(html.contains("无声音"), "预览说明残留旧的无声音提示");
         // v2.3.1 第四十四轮回归锁：续片 off-by-one 根治（此前 to+1 双重跳片→健康直播被误判中断→降级兼容画面）
         assertTrue(js.contains("roll.from = got.to;"), "live.mp4 续取必须传已收最后一片 to，不得再 +1（跳片误判中断）");
         assertTrue(html.contains("id=\"previewCanvas\"") && html.contains("id=\"pbCanvas\"")
