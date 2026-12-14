@@ -26,7 +26,7 @@
         liveBadgeTimer: null,
         ptzSeq: 0,
         // v1.2.3：兼容画面轮询 / 自动降级 / 外网临时链接
-        compatTimer: null, compatSeq: 0, compatFails: 0, forceCompat: false,
+        compatTimer: null, compatSeq: 0, compatFails: 0, compatStreamTried: false, forceCompat: false,
         // v2.3.1 第四十一轮：兼容画面自动回升（对标 go2rtc/EasyNVR：失败不锁死，按能力重试）
         compatAuto: false, probeTimer: null, probeBackoff: 0, probing: false,
         // v2.3.1 第四十三轮：VideoDecoder 原生 HEVC 能力（异步探测，null=未探测）。
@@ -3419,6 +3419,7 @@
         var seq = ++state.compatSeq;
         var n = 0;
         state.compatFails = 0;
+        state.compatStreamTried = true; // 第四十八轮：先走流，失败再回退轮询
         crumb('compat-start ' + did);
         reportMountPath('compat'); // 第四十七轮：兼容路径也上报挂载（此前仅 canvas/mms/mse 有）
         img.hidden = false;
@@ -3432,16 +3433,49 @@
         $('previewLoading').hidden = true;
         img.onload = function () {
             state.compatFails = 0;
+            n++;
             if (n === 1) { crumb('compat-ok ' + did); } // 首帧成功才记，避免 5fps 刷爆 localStorage
         };
         img.onerror = function () {
-            state.compatFails++;
-            crumb('compat-err#' + state.compatFails);
-            if (state.compatFails === 4 && state.compatSeq === seq) {
-                showPreviewHint('兼容画面取帧失败：请确认摄像头在线、米家账号已登录，稍后重试；'
-                    + '也可把「画面」切回 HLS 高清，或在局域网用下方 RTSP 地址播放。');
-            }
+            onCompatFrameError(did, seq);
         };
+        /* 第四十八轮（MJPEG 流）：真机取证证明逐帧 <img> 轮询在手机网络路径（飞牛网关/
+           中继往返）上脆弱——每 180ms 一次独立请求，任何一次抖动即一次 onerror，4 次就
+           弹「取帧失败」，而服务端 JPEG 完全健康、同设备其它摄像头可正常轮询。改为业界
+           通行的 multipart/x-mixed-replace 单连接流：服务端按节流节奏推帧，浏览器原生
+           渲染，消灭逐帧请求。流断开自动回退单帧轮询（见 onCompatFrameError）。 */
+        img.src = withToken('api/frame-stream/' + encodeURIComponent(did));
+        var badge = $('liveBadge');
+        if (badge) { badge.querySelector('span').textContent = '兼容画面'; }
+        // PTZ 临时跟手模式不覆盖"云台「上」已发出"的操作反馈
+        if (!quiet) {
+            setPtzStatus('兼容画面模式：以 JPEG 连续帧显示（约 5 帧/秒），云台控制仍可用。');
+        }
+    }
+
+    /* 第四十八轮：流式失败先回退一次单帧轮询；轮询也连续失败（8 次，原 4 次过敏感）
+       才提示。回调统一入口，流/轮询共用同一 img 的 onerror。 */
+    function onCompatFrameError(did, seq) {
+        if (state.compatSeq !== seq || $('previewModal').hidden || state.previewDid !== did) { return; }
+        if (state.compatStreamTried) {
+            state.compatStreamTried = false;
+            crumb('stream-err→poll ' + did);
+            startCompatPolling(did, seq);
+            return;
+        }
+        state.compatFails++;
+        crumb('compat-err#' + state.compatFails);
+        if (state.compatFails === 8 && state.compatSeq === seq) {
+            showPreviewHint('兼容画面取帧失败：请确认摄像头在线、米家账号已登录，稍后重试；'
+                + '也可把「画面」切回 HLS 高清，或在局域网用下方 RTSP 地址播放。');
+        }
+    }
+
+    /** 单帧轮询兜底（原兼容画面主路径，第四十八轮降级为流的回退）。 */
+    function startCompatPolling(did, seq) {
+        var img = $('compatFrame');
+        if (!img || state.compatTimer) { return; }
+        var n = 0;
         function tick() {
             if (state.compatSeq !== seq || $('previewModal').hidden || state.previewDid !== did) { return; }
             n++;
@@ -3451,15 +3485,8 @@
             img.src = u;
         }
         tick();
-        // 第四十六轮：移动端只走兼容帧，轮询加密到 180ms（服务端节流 200ms≈5fps），
-        // 让移动端尽量流畅；同时覆盖服务端实际出帧节奏，避免 450ms 漏帧。
+        // 移动端轮询加密到 180ms（服务端节流 200ms≈5fps），覆盖服务端出帧节奏避免漏帧
         state.compatTimer = setInterval(tick, isMobileWebView() ? 180 : 300);
-        var badge = $('liveBadge');
-        if (badge) { badge.querySelector('span').textContent = '兼容画面'; }
-        // PTZ 临时跟手模式不覆盖"云台「上」已发出"的操作反馈
-        if (!quiet) {
-            setPtzStatus('兼容画面模式：以 JPEG 连续帧显示（约 5 帧/秒），云台控制仍可用。');
-        }
     }
 
     /** HLS 播放失败且处于「自动」时，强制切一次兼容画面；手动 HLS 模式只给出提示。 */

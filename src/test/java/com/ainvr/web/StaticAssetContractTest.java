@@ -31,9 +31,9 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=112"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=113"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=112"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=113"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
         // v2.3.1 第四十六轮回归锁：移动端 WKWebView 的 WebCodecs VideoDecoder 崩溃/黑屏，
         // 必须禁用 canvas 直解、auto 模式走兼容画面；桌面保留 canvas。真机铁证：
         // iPhone iOS18.7 飞牛 App canvas 挂载成功后数秒 WebContent 崩溃（闪退），回放 HEVC 黑屏。
@@ -62,6 +62,12 @@ class StaticAssetContractTest {
         assertTrue(js.contains("ainvr_crumb"), "breadcrumb 必须持久化到 localStorage（内存变量随崩溃丢失）");
         assertTrue(js.contains("prevCrumb="), "首次诊断须捎带上一会话 breadcrumb");
         assertTrue(js.contains("reportMountPath('compat')"), "兼容路径必须上报挂载（此前仅 canvas/mms 有，门口闪盲区）");
+        // 第四十八轮回归锁：MJPEG 流优先 + 轮询兜底（逐帧 <img> 轮询在手机网络路径上抖动
+        // 即 onerror，真机取证：服务端 JPEG 健康、同设备其它摄像头正常、门口连续 compat-err）
+        assertTrue(js.contains("api/frame-stream/"), "兼容画面必须优先走 MJPEG 流端点（逐帧轮询在网络路径上脆弱）");
+        assertTrue(js.contains("stream-err→poll"), "流失败必须自动回退单帧轮询");
+        assertTrue(js.contains("state.compatFails === 8"), "轮询失败提示阈值应为 8（原 4 次过敏感）");
+        assertTrue(js.contains("function startCompatPolling"), "轮询兜底函数缺失");
         // 第四十七轮：预览是常态通道，去掉"无声音/低帧率"提示（用户明确不需要声音提示）
         assertTrue(js.contains("var COMPAT_BADGE_TEXT = '兼容画面'"), "兼容角标不应再提示低帧率/无声音");
         assertFalse(html.contains("低帧率 / 无声音"), "角标初始文案残留旧的无声音提示");

@@ -84,11 +84,15 @@ public class LiveFrameService {
         try {
             return s.first.get(FIRST_FRAME_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
+            // 第四十八轮：失败路径补观测日志——此前 500/503 全静默，真机排障只能靠前端 breadcrumb
+            log.warn("[{}] 兼容画面首帧等待超时（{}ms），回收帧源", did, FIRST_FRAME_TIMEOUT_MS);
             retire(did, s);
             throw new ApiException(503, "兼容画面取帧超时，请确认摄像头在线后重试");
         } catch (ExecutionException e) {
             retire(did, s);
             Throwable cause = e.getCause();
+            log.warn("[{}] 兼容画面首帧失败：{}", did,
+                    cause == null ? e.toString() : cause.toString());
             if (cause instanceof ApiException api) {
                 throw api;
             }

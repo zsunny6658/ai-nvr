@@ -76,14 +76,32 @@
         tag.className = 'compat-tag';
         tag.textContent = '兼容画面 · 低帧率 / 无声音';
         container.appendChild(tag);
-        var n = 0, stopped = false;
+        var n = 0, stopped = false, timer = null;
         img.onload = function () { /* 重置失败计数由服务端的下一帧自然恢复 */ };
+        /* 第四十八轮：MJPEG 流优先（单连接推帧，网络抖动不再逐帧报错），断开回退轮询。
+           frameUrl 形如 share/<token>/frame/<did>，把 /frame/ 换成 /frame-stream/ 即流端点。 */
+        var streamUrl = frameUrl ? frameUrl.replace('/frame/', '/frame-stream/') : null;
+        img.onerror = function () {
+            if (stopped) { return; }
+            if (streamUrl) {
+                streamUrl = null; // 只回退一次，之后走单帧轮询
+                startPolling();
+            }
+        };
+        if (streamUrl) {
+            img.src = full(streamUrl);
+        } else {
+            startPolling();
+        }
+        function startPolling() {
+            if (timer || stopped) { return; }
+            tick();
+            timer = setInterval(tick, 450);
+        }
         function tick() {
             if (stopped) { return; }
             img.src = full(frameUrl) + '?_=' + Date.now() + '_' + (++n);
         }
-        tick();
-        var timer = setInterval(tick, 450);
         return {
             stop: function () {
                 stopped = true;
