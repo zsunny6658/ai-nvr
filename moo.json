@@ -25,8 +25,8 @@
           "packages": {
             "x86": {
               "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/ainvr.fpk",
-              "sha256": "16dcab76cb68298858273e8aec617fc24e2192bc53d913008c366019c46571e2",
-              "size": 203230245,
+              "sha256": "5b03c50c6429cca4d0489479ac8a41fbabc18ac71c399ed6f7c89bd1f9da3736",
+              "size": 203230956,
               "size_mb": 193.82
             }
           }
@@ -44,7 +44,7 @@
           }
         }
       },
-      "sha256": "16dcab76cb68298858273e8aec617fc24e2192bc53d913008c366019c46571e2",
+      "sha256": "5b03c50c6429cca4d0489479ac8a41fbabc18ac71c399ed6f7c89bd1f9da3736",
       "icon_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/website/images/icon.png",
       "readme_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/README.md",
       "categories": ["摄影摄像", "实用效率"],
@@ -52,7 +52,7 @@
       "service_port": "9099",
       "version": "2.3.1",
       "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/ainvr.fpk",
-      "size": 203230245,
+      "size": 203230956,
       "size_mb": 193.82
     }
   }

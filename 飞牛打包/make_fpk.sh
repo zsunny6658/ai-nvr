@@ -75,30 +75,42 @@ done
 chmod +x build/app/jre/bin/* 2>/dev/null || true
 
 # ---------- 定位官方 fnpack（核心：fpsk 必须用官方 fnpack 产出） ----------
+# 1.3.x 起强制开发者证书签名（应用中心上架要求），优先用带 cert 子命令的 1.3.4。
 FNPACK_BIN=""
 # 1) 环境变量优先
 [ -n "${FNPACK:-}" ] && [ -x "$FNPACK" ] && FNPACK_BIN="$FNPACK"
-# 2) 同目录下的 fnpack 二进制
+# 2) 同目录下的 fnpack-1.3.4（签名版）
+[ -z "$FNPACK_BIN" ] && [ -x "./fnpack-1.3.4" ] && FNPACK_BIN="./fnpack-1.3.4"
+# 3) 同目录下的 fnpack 二进制
 [ -z "$FNPACK_BIN" ] && [ -x "./fnpack" ] && FNPACK_BIN="./fnpack"
-# 3) PATH 中
+# 4) PATH 中
 [ -z "$FNPACK_BIN" ] && FNPACK_BIN="$(command -v fnpack || true)"
-# 4) 自动下载官方二进制（macOS / Linux 平台版）
+# 5) 自动下载官方二进制（macOS / Linux 平台版）
 if [ -z "$FNPACK_BIN" ]; then
   OS="$(uname -s)"; ARCH="$(uname -m)"
   case "$OS-$ARCH" in
-    Darwin-arm64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.2.3-darwin-arm64" ;;
-    Darwin-x86_64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.2.3-darwin-amd64" ;;
-    Linux-x86_64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.2.3-linux-amd64" ;;
-    *) echo "[ERROR] 不支持的平台 $OS-$ARCH，请手动下载 fnpack 并置于 ./fnpack 或设置 FNPACK 环境变量"; exit 1 ;;
+    Darwin-arm64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.3.4-darwin-arm64" ;;
+    Darwin-x86_64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.3.4-darwin-amd64" ;;
+    Linux-x86_64) FNPACK_URL="https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64" ;;
+    *) echo "[ERROR] 不支持的平台 $OS-$ARCH，请手动下载 fnpack 并置于 ./fnpack-1.3.4 或设置 FNPACK 环境变量"; exit 1 ;;
   esac
   echo "==> 未找到 fnpack，自动下载官方二进制: $FNPACK_URL"
-  if curl -fSL --max-time 120 -o ./fnpack "$FNPACK_URL"; then
-    chmod +x ./fnpack
-    FNPACK_BIN="./fnpack"
+  if curl -fSL --max-time 120 -o ./fnpack-1.3.4 "$FNPACK_URL"; then
+    chmod +x ./fnpack-1.3.4
+    FNPACK_BIN="./fnpack-1.3.4"
   else
-    echo "[ERROR] 下载 fnpack 失败，请手动下载后放置于 ./fnpack 或设置 FNPACK 环境变量"
+    echo "[ERROR] 下载 fnpack 失败，请手动下载后放置于 ./fnpack-1.3.4 或设置 FNPACK 环境变量"
     exit 1
   fi
+fi
+
+# 上架硬性要求：包必须带开发者签名。证书未导入时直接失败，不允许静默降级 --nosign。
+if "$FNPACK_BIN" cert status >/dev/null 2>&1; then
+  echo "==> 开发者证书已导入，打包将自动签名"
+else
+  echo "[ERROR] fnpack 未检测到开发者证书（fnpack cert import -key ./developer.key -crt ./developer.crt）。"
+  echo "        未签名的 fpk 无法通过应用中心解析，禁止 --nosign 发布。"
+  exit 1
 fi
 
 echo "==> 生成 fpk（官方 fnpack）"
