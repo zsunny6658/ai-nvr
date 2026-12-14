@@ -8,10 +8,12 @@
     "updated_at": "2026-12-14T21:20:00+08:00"
   },
   "apps": {
-    "ainvr": {
+    "top.zsunny.ainvr": {
       "display_name": "aiNVR",
       "app_type": "native",
-      "platform": ["x86"],
+      "platform": [
+        "x86"
+      ],
       "desc": "AI 增强小米摄像头 NVR：小米私有协议直连（无需 RTSP/ONVIF、无需刷固件、不依赖云录像），画面变动侦测 + 本地 AI 识别（人形/车辆/宠物）完全离线运行，事件告警与 Webhook/邮件推送，时间轴回放分段无缝接续（0.5~16 倍速），免登录共享大屏可挂电视。纯 Java 自研（Java 17 / Spring Boot 3 / Netty / ONNX Runtime），以飞牛 fnOS 应用（fpk）交付，开箱即用。",
       "author": "Sunny",
       "distributor": "Sunny",
@@ -21,12 +23,12 @@
       "releases": {
         "2.3.1": {
           "updated_at": "2026-12-14T21:20:00+08:00",
-          "changelog": "六大功能更新：① Home Assistant 智能联动（MQTT 自动注册全部摄像头，AI 识别结果进自动化，无需 Frigate/HACS）；② 对讲喊话；③ 云台预置位（米家常看位置一键转到）；④ 双摄第二镜头；⑤ 事件快照归档（按日期/摄像头归档，文件管理可浏览）；⑥ 飞牛桌面融合与主题「跟随系统」。稳定性：根治续片序号错位误判中断、快照短订阅打断时间轴；手机端改为稳定兼容画面并提升清晰度（1280 宽、高质量编码）、移除无声音提示；兼容画面改为单连接 MJPEG 连续推帧，根治外网路径下频繁「取帧失败」，流中断自动回退轮询。可直接覆盖升级。",
+          "changelog": "六大功能更新：① Home Assistant 智能联动（MQTT 自动注册全部摄像头，AI 识别结果进自动化，无需 Frigate/HACS）；② 对讲喊话；③ 云台预置位（米家常看位置一键转到）；④ 双摄第二镜头；⑤ 事件快照归档；⑥ 飞牛桌面融合与主题「跟随系统」。稳定性：根治续片序号错位误判中断、快照短订阅打断时间轴；手机端改为稳定兼容画面并提升清晰度、移除无声音提示；兼容画面改为单连接 MJPEG 连续推帧，根治外网路径下频繁「取帧失败」。本版起包名变更为 top.zsunny.ainvr（原 ainvr）：从旧版本升级需卸载旧应用后安装新包，录像与配置可通过复制应用数据目录（recordings/ 与 .ainvr/）迁移。可直接覆盖升级（同包名 2.3.1 老包用户不受影响）。",
           "packages": {
             "x86": {
-              "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/ainvr.fpk",
-              "sha256": "5b03c50c6429cca4d0489479ac8a41fbabc18ac71c399ed6f7c89bd1f9da3736",
-              "size": 203230956,
+              "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
+              "sha256": "5ac93a24dcd885d56267e82ad829acea0f1d27e6fd32933b376d372e2fb2f7de",
+              "size": 203226416,
               "size_mb": 193.82
             }
           }
@@ -44,15 +46,18 @@
           }
         }
       },
-      "sha256": "5b03c50c6429cca4d0489479ac8a41fbabc18ac71c399ed6f7c89bd1f9da3736",
+      "sha256": "5ac93a24dcd885d56267e82ad829acea0f1d27e6fd32933b376d372e2fb2f7de",
       "icon_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/website/images/icon.png",
       "readme_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/README.md",
-      "categories": ["摄影摄像", "实用效率"],
+      "categories": [
+        "摄影摄像",
+        "实用效率"
+      ],
       "install_type": "系统空间",
       "service_port": "9099",
       "version": "2.3.1",
-      "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/ainvr.fpk",
-      "size": 203230956,
+      "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
+      "size": 203226416,
       "size_mb": 193.82
     }
   }
