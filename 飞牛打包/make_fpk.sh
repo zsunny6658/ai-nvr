@@ -47,7 +47,7 @@ cp "$REPO_ROOT/LICENSE" build/LICENSE
 
 echo "==> 复制 JRE 与 app.jar"
 mkdir -p build/app/jre
-cp -R input/jre/. build/app/jre/
+rsync -a --exclude 'jmxremote.password.template' input/jre/ build/app/jre/
 cp "$APP_JAR" build/app/app.jar
 cp template/manifest build/app/manifest
 
@@ -60,10 +60,7 @@ rm -f build/app/jre/lib/server/classes_nocoops.jsa \
       build/app/jre/lib/server/classes_nocoops_coh.jsa 2>/dev/null || true
 
 echo "==> 同步 ui/config 占位符"
-sed -i '' -e "s/{{APP_NAME}}/$APP_NAME/g" \
-          -e "s/{{SERVICE_PORT}}/$PORT/g" \
-          -e "s/{{DISPLAY_NAME}}/$DISPLAY_NAME/g" \
-          build/app/ui/config
+perl -pi -e "s/\{\{APP_NAME\}\}/$APP_NAME/g; s/\{\{SERVICE_PORT\}\}/$PORT/g; s/\{\{DISPLAY_NAME\}\}/$DISPLAY_NAME/g" build/app/ui/config
 
 echo "==> 复制图标"
 mkdir -p build/app/ui/images
@@ -72,7 +69,7 @@ mkdir -p build/app/ui/images
 
 echo "==> 确保脚本为 LF + 可执行"
 for f in build/cmd/*; do
-  sed -i '' 's/\r$//' "$f"
+  perl -pi -e 's/\r$//' "$f"
   chmod +x "$f"
 done
 chmod +x build/app/jre/bin/* 2>/dev/null || true

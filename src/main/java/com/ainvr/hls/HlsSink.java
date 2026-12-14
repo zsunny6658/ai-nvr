@@ -131,7 +131,7 @@ public final class HlsSink implements StreamSink {
      */
     private boolean closed;
 
-    private int currentGen;
+    private int currentGen = -1;   // -1 = 尚未收到首个 onReset；第四十四轮用于去重
     private boolean waitKey = true;
     private byte[] pendingConfig;
     private int[] pendingDim;
@@ -173,13 +173,21 @@ public final class HlsSink implements StreamSink {
         if (closed) {
             return;
         }
+        // 第四十四轮：StreamHub.subscribe() 对「每个新订阅者」都会 dispatchReset(generation)，
+        // 即使只是复用现有上游。快照/事件服务每 25s 订阅一次，就会让本 sink 反复收到
+        // 相同 generation 的 onReset——旧逻辑无条件 waitKey=true + 重置转码器 → 正在切分的
+        // fMP4 时间轴被打断、等待新 IDR，分片产出停滞 → 预览误判中断降级兼容画面。
+        // 真正的上游重连 generation 必然 +1；相同 generation 一律忽略。
+        if (generation == currentGen) {
+            return;
+        }
         currentGen = generation;
         // fMP4 muxer 保持连续；重连后丢弃非关键帧，等 Hub 从 GOP 侧载的下一个 IDR 再续帧
         waitKey = true;
         if (transcoder != null) {
             transcoder.reset();
         }
-        log.info("[{}] HLS 感知上游重连，等待新 IDR 续接 fMP4 时间轴", did);
+        log.info("[{}] HLS 感知上游重连（generation={}），等待新 IDR 续接 fMP4 时间轴", did, generation);
     }
 
     @Override

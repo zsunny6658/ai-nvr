@@ -4398,7 +4398,10 @@
             }).then(function (got) {
                 if (!got || roll.stopped || $('previewModal').hidden || state.previewDid !== did) { return; }
                 roll.fails = 0;
-                roll.from = got.to + 1;
+                // 第四十四轮：服务端 tryBuildChunk 内部已按 from+1 取下一片；这里必须传
+                // 「已收到的最后一片」= got.to，不能再 +1，否则每次续取跳过一片、窗口
+                // 空窗误判失败（与 WS PushLoop 同源 bug）。
+                roll.from = got.to;
                 if (roll.blobUrl) { try { URL.revokeObjectURL(roll.blobUrl); } catch (e) { /* 忽略 */ } }
                 roll.blobUrl = URL.createObjectURL(got.blob);
                 video.src = roll.blobUrl;

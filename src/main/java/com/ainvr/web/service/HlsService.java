@@ -331,11 +331,17 @@ public class HlsService {
         return nativeHevc ? did + "|native" : did;
     }
 
+    /**
+     * 续片起点计算（包级可见供回归测试）：{@code from} 的语义是「已发出的最后一片序号」，
+     * 下一片必须是 {@code from+1}。调用方（WS PushLoop / 前端 live.mp4 滚动）传 {@code chunk.to()}
+     * 即可；若误传 {@code chunk.to()+1} 会跳过一片，造成窗口空窗→误判「直播中断」。
+     */
+    static int nextSegmentStart(Integer from, int lo, int hi, int maxSegs) {
+        return from == null ? Math.max(lo, hi - maxSegs + 1) : Math.max(from + 1, lo);
+    }
+
     /** 单次尝试拼接；窗口内没有可用分片（或 init 未就绪）返回 null。 */
     private LiveChunk tryBuildChunk(HlsSink sink, Integer from, int maxSegs, boolean includeInit) {
-        if (sink == null) {
-            return null;
-        }
         if (sink == null) {
             return null;
         }
@@ -345,10 +351,14 @@ public class HlsService {
         }
         int lo = segs.get(0);
         int hi = segs.get(segs.size() - 1);
-        int start = from == null ? Math.max(lo, hi - maxSegs + 1) : Math.max(from + 1, lo);
-        if (start > hi) {
-            return null;
+        int start = nextSegmentStart(from, lo, hi, maxSegs);
+        if (start <= hi) {
+            return buildChunkFrom(sink, start, hi, includeInit);
         }
+        return null;
+    }
+
+    private LiveChunk buildChunkFrom(HlsSink sink, int start, int hi, boolean includeInit) {
         File init = includeInit ? sink.mediaFile("init.mp4") : null;
         if (includeInit && init == null) {
             return null;

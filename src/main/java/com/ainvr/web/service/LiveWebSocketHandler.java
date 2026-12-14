@@ -127,14 +127,19 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
         @Override
         public void run() {
             Integer from = null;
+            int emptyRounds = 0;
             try {
                 while (running.get() && session.isOpen()) {
-                    // 首包只带 init+1 片（第二十七轮真机实锤：等 2 片在 6s 分片节奏下
-                    // 冷启动 ≈13s，超过 12s 截止被误判「直播中断」→ 降级 blob → 系统全屏，
-                    // 且起播要多等一个分片周期）。1 片 ≈8s 即可起播，后续 2 片维持平滑。
+                    // 第四十四轮根因修复：此前 from = chunk.to()+1，而 tryBuildChunk 内部又
+                    // 用 start = from+1 取下一片——双重 +1 跳过一片。窗口里明明有 seg[0,1]，
+                    // 首包取走 seg-1 后 from=2，续片要 seg-3 起，窗口没有 → 6s 超时 →
+                    // 误判「直播中断」→ 前端 canvasFail → 降级 2fps 兼容画面。真机日志
+                    // （14:15:52 videoPackets=53 segs=[0,1] 上游健康）实锤此误判。
+                    // 现在 from 直接表示「已发的最后一片」，续片取 from+1，与 tryBuildChunk 对齐。
+                    // 续片窗口放宽到 4 片 / 8s，且上游健康时偶发空窗不再判中断。
                     HlsService.LiveChunk chunk = from == null
                             ? hls.liveChunk(did, null, 1, 18000, nativeHevc)
-                            : hls.liveSegments(did, from, 2, 6000, nativeHevc);
+                            : hls.liveSegments(did, from, 4, 6000, nativeHevc);
                     if (chunk == null && from == null) {
                         // v2.3.1 第三十二轮：区分「建连慢」与「真没流」。冷启动全链路
                         // （云端协商+CS2 握手+VideoStart）真机实测 1.8~5.6s，叠加 HlsSink
@@ -146,7 +151,15 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                         }
                     }
                     if (chunk == null) {
-                        // 设备离线/直播中断：通知前端走降级链路
+                        // 第四十四轮：上游仍健康（正在喂帧、只是这一刻窗口暂无新片，例如
+                        // 重连后等 IDR / 攒片间隙）时，绝不误判为「直播中断」。短暂等待后
+                        // 继续轮询；约 30s（5 轮 × 6s）仍无片或上游真不健康才降级。
+                        if (hub.isHealthy(did) && emptyRounds < 5) {
+                            emptyRounds++;
+                            Thread.sleep(500);
+                            continue;
+                        }
+                        // 设备离线/直播真的中断：通知前端走降级链路
                         if (session.isOpen()) {
                             try {
                                 session.sendMessage(new TextMessage("{\"live\":false}"));
@@ -156,7 +169,9 @@ public class LiveWebSocketHandler extends AbstractWebSocketHandler {
                         }
                         return;
                     }
-                    from = chunk.to() + 1;
+                    emptyRounds = 0;
+                    // from 语义 = 已发的最后一片；tryBuildChunk 会取 from+1 起的片，恰好续上
+                    from = chunk.to();
                     session.sendMessage(new BinaryMessage(chunk.data()));
                 }
             } catch (InterruptedException e) {
