@@ -16,18 +16,22 @@ JVM_XMS="${wizard_jvm_xms:-256}"
 # 生成 Spring Boot 配置：
 # - port 从 manifest 读取（TCP 双监听保留，checkport 健康检查用）
 # - context-path 必须与 ui/config 的 gatewayPrefix 一致：统一网关转发请求时不剥离前缀，
-#   应用收到的就是 /app/top.zsunny.ainvr/... 原始路径
+#   应用收到的就是 /app/ainvr/... 原始路径
+# - 网关路径刻意与包名解耦，固定用无点号的 /app/ainvr：
+#   飞牛官方网关规范明确「路径应在版本之间保持稳定」「公开路径中避免使用点号」。
+#   appname 因开发者平台登记要求改为 top.zsunny.ainvr，但网关公开路径必须保持旧版
+#   /app/ainvr——否则 v2.3.1 审核时从桌面图标打开 /app/top.zsunny.ainvr/ 直接 404。
 # - use-relative-redirects: true 必须开启。UDS 转发会丢失外部 Host，Spring Boot 默认
-#   对无尾斜杠路径生成绝对重定向 Location: http://localhost/app/top.zsunny.ainvr/，
+#   对无尾斜杠路径生成绝对重定向 Location: http://localhost/app/ainvr/，
 #   浏览器会跳到自身 localhost 而报 "Not Found"。开启后 Location 变为相对路径
-#   /app/top.zsunny.ainvr/，浏览器在当前域名下正确补斜杠。
+#   /app/ainvr/，浏览器在当前域名下正确补斜杠。
 # - ainvr.uds-socket 把 socket 路径在安装时固化写入配置，服务进程不再依赖
 #   运行时环境变量 TRIM_APPDEST（fnOS 不保证把它注入给 cmd/main 的子进程）
 cat > "${ETC_DIR}/application-fnos.yml" <<EOFCONF
 server:
   port: ${SERVER_PORT}
   servlet:
-    context-path: /app/top.zsunny.ainvr
+    context-path: /app/ainvr
   tomcat:
     use-relative-redirects: true
 ainvr:

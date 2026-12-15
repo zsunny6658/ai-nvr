@@ -27,8 +27,8 @@
           "packages": {
             "x86": {
               "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
-              "sha256": "5ac93a24dcd885d56267e82ad829acea0f1d27e6fd32933b376d372e2fb2f7de",
-              "size": 203226416,
+              "sha256": "839617ac9c2bf48e37478897e4be5cf8821375fb6c43583ba0711579df823a5a",
+              "size": 203234389,
               "size_mb": 193.82
             }
           }
@@ -46,7 +46,7 @@
           }
         }
       },
-      "sha256": "5ac93a24dcd885d56267e82ad829acea0f1d27e6fd32933b376d372e2fb2f7de",
+      "sha256": "839617ac9c2bf48e37478897e4be5cf8821375fb6c43583ba0711579df823a5a",
       "icon_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/website/images/icon.png",
       "readme_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/README.md",
       "categories": [
@@ -57,7 +57,7 @@
       "service_port": "9099",
       "version": "2.3.1",
       "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
-      "size": 203226416,
+      "size": 203234389,
       "size_mb": 193.82
     }
   }

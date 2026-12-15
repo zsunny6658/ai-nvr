@@ -5,7 +5,7 @@ VAR_DIR="${TRIM_PKGVAR}"
 LOG_DIR="${VAR_DIR}/logs"
 PID_FILE="${VAR_DIR}/app.pid"
 SOCK_FILE="${TRIM_APPDEST}/app.sock"
-APP_PATH="/app/top.zsunny.ainvr/"
+APP_PATH="/app/ainvr/"
 
 if [ -f "${TRIM_PKGETC}/jvm.conf" ]; then
   source "${TRIM_PKGETC}/jvm.conf"
