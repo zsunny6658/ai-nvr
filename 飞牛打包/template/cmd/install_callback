@@ -8,6 +8,10 @@ mkdir -p "${ETC_DIR}" "${VAR_DIR}/logs" "${VAR_DIR}/data"
 SERVER_PORT=$(grep -E "^service_port[[:space:]]*=" "${TRIM_APPDEST}/manifest" | cut -d= -f2 | tr -d ' ')
 SERVER_PORT=${SERVER_PORT:-9099}
 
+# appname 从 manifest 读取：桌面图标/网关路由/后端 context-path 三者统一到 /app/{appname}
+APP_NAME=$(grep -E "^appname[[:space:]]*=" "${TRIM_APPDEST}/manifest" | cut -d= -f2 | tr -d ' ')
+APP_NAME=${APP_NAME:-ainvr}
+
 # 安装向导里用户输入的 JVM 配置（第二十七轮起推荐 1024MB：3 路取流 + AI + 转码
 # 在 512m 下长时间运行有堆 OOM 风险，2026-11-25 真机实锤）
 JVM_XMX="${wizard_jvm_xmx:-1024}"
@@ -15,23 +19,22 @@ JVM_XMS="${wizard_jvm_xms:-256}"
 
 # 生成 Spring Boot 配置：
 # - port 从 manifest 读取（TCP 双监听保留，checkport 健康检查用）
-# - context-path 必须与 ui/config 的 gatewayPrefix 一致：统一网关转发请求时不剥离前缀，
-#   应用收到的就是 /app/ainvr/... 原始路径
-# - 网关路径刻意与包名解耦，固定用无点号的 /app/ainvr：
-#   飞牛官方网关规范明确「路径应在版本之间保持稳定」「公开路径中避免使用点号」。
-#   appname 因开发者平台登记要求改为 top.zsunny.ainvr，但网关公开路径必须保持旧版
-#   /app/ainvr——否则 v2.3.1 审核时从桌面图标打开 /app/top.zsunny.ainvr/ 直接 404。
+# - context-path 必须等于 /app/{appname}（与 ui/config gatewayPrefix 及桌面图标入口一致）：
+#   飞牛桌面图标与统一网关路由都是按 appname 拼出 /app/<appname>/ 的（写入数据库
+#   app_service.url），不读 ui/config 里的 url 字段。曾误把路径解耦成无点号 /app/ainvr，
+#   导致桌面图标打开 /app/top.zsunny.ainvr/ 时 404——根因就是 context-path 与 appname 不一致。
+#   后端 GatewayPrefixFilter 靠 TRIM_APPNAME 推导同名前缀并剥离，与 context-path 叠加安全。
 # - use-relative-redirects: true 必须开启。UDS 转发会丢失外部 Host，Spring Boot 默认
-#   对无尾斜杠路径生成绝对重定向 Location: http://localhost/app/ainvr/，
-#   浏览器会跳到自身 localhost 而报 "Not Found"。开启后 Location 变为相对路径
-#   /app/ainvr/，浏览器在当前域名下正确补斜杠。
+#   对无尾斜杠路径生成绝对重定向 Location: http://localhost/app/<appname>/，
+#   浏览器会跳到自身 localhost 而报 "Not Found"。开启后 Location 变为相对路径，
+#   浏览器在当前域名下正确补斜杠。
 # - ainvr.uds-socket 把 socket 路径在安装时固化写入配置，服务进程不再依赖
 #   运行时环境变量 TRIM_APPDEST（fnOS 不保证把它注入给 cmd/main 的子进程）
 cat > "${ETC_DIR}/application-fnos.yml" <<EOFCONF
 server:
   port: ${SERVER_PORT}
   servlet:
-    context-path: /app/ainvr
+    context-path: /app/${APP_NAME}
   tomcat:
     use-relative-redirects: true
 ainvr:

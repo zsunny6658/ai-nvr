@@ -5,9 +5,9 @@
       "icon": "images/icon-{0}.png",
       "type": "iframe",
       "protocol": "",
-      "gatewayPrefix": "/app/ainvr",
+      "gatewayPrefix": "/app/{{APP_NAME}}",
       "gatewaySocket": "app.sock",
-      "url": "/app/ainvr/",
+      "url": "/app/{{APP_NAME}}/",
       "allUsers": true
     }
   }
