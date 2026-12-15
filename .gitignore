@@ -12,3 +12,6 @@ captcha*.png
 recordings/
 飞牛打包/build
 飞牛打包/output
+# macOS finder metadata
+.DS_Store
+**/.DS_Store

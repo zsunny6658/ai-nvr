@@ -5,9 +5,9 @@
       "icon": "images/icon-{0}.png",
       "type": "iframe",
       "protocol": "",
-      "gatewayPrefix": "/app/{{APP_NAME}}",
+      "gatewayPrefix": "/app/{{GATEWAY_PATH}}",
       "gatewaySocket": "app.sock",
-      "url": "/app/{{APP_NAME}}/",
+      "url": "/app/{{GATEWAY_PATH}}/",
       "allUsers": true
     }
   }

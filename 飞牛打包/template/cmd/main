@@ -5,7 +5,9 @@ VAR_DIR="${TRIM_PKGVAR}"
 LOG_DIR="${VAR_DIR}/logs"
 PID_FILE="${VAR_DIR}/app.pid"
 SOCK_FILE="${TRIM_APPDEST}/app.sock"
-APP_PATH="/app/${TRIM_APPNAME:-ainvr}/"
+# 网关公开路径 = appname 点号转横杠（fnOS 安装器拒绝点号前缀，官方带点号应用均用横杠）
+GATEWAY_PATH=$(echo "${TRIM_APPNAME:-ainvr}" | tr '.' '-')
+APP_PATH="/app/${GATEWAY_PATH}/"
 
 if [ -f "${TRIM_PKGETC}/jvm.conf" ]; then
   source "${TRIM_PKGETC}/jvm.conf"

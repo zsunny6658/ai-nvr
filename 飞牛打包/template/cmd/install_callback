@@ -8,9 +8,12 @@ mkdir -p "${ETC_DIR}" "${VAR_DIR}/logs" "${VAR_DIR}/data"
 SERVER_PORT=$(grep -E "^service_port[[:space:]]*=" "${TRIM_APPDEST}/manifest" | cut -d= -f2 | tr -d ' ')
 SERVER_PORT=${SERVER_PORT:-9099}
 
-# appname 从 manifest 读取：桌面图标/网关路由/后端 context-path 三者统一到 /app/{appname}
+# appname 从 manifest 读取。飞牛统一网关的公开路径 = appname 点号转横杠：
+# 安装器对带点号的 gatewayPrefix 判定 "not valid" 而拒绝注册（gateway_prefix 留空 → 桌面图标 404），
+# 官方带点号包名的应用网关路径均为横杠形式（cn.scnet.client → /app/cn-scnet-client 等）。
 APP_NAME=$(grep -E "^appname[[:space:]]*=" "${TRIM_APPDEST}/manifest" | cut -d= -f2 | tr -d ' ')
 APP_NAME=${APP_NAME:-ainvr}
+GATEWAY_PATH=$(echo "${APP_NAME}" | tr '.' '-')
 
 # 安装向导里用户输入的 JVM 配置（第二十七轮起推荐 1024MB：3 路取流 + AI + 转码
 # 在 512m 下长时间运行有堆 OOM 风险，2026-11-25 真机实锤）
@@ -19,11 +22,11 @@ JVM_XMS="${wizard_jvm_xms:-256}"
 
 # 生成 Spring Boot 配置：
 # - port 从 manifest 读取（TCP 双监听保留，checkport 健康检查用）
-# - context-path 必须等于 /app/{appname}（与 ui/config gatewayPrefix 及桌面图标入口一致）：
-#   飞牛桌面图标与统一网关路由都是按 appname 拼出 /app/<appname>/ 的（写入数据库
-#   app_service.url），不读 ui/config 里的 url 字段。曾误把路径解耦成无点号 /app/ainvr，
-#   导致桌面图标打开 /app/top.zsunny.ainvr/ 时 404——根因就是 context-path 与 appname 不一致。
-#   后端 GatewayPrefixFilter 靠 TRIM_APPNAME 推导同名前缀并剥离，与 context-path 叠加安全。
+# - context-path 必须等于 /app/{gatewayPath}（gatewayPath = appname 点号转横杠），
+#   与 ui/config gatewayPrefix 及飞牛桌面图标入口一致。网关转发请求时按 gatewayPrefix
+#   原样送达，后端靠 context-path 匹配。曾用点号 /app/top.zsunny.ainvr 被安装器判
+#   "not valid" 拒绝注册导致 404；改用横杠 /app/top-zsunny-ainvr 后正常。
+#   后端 GatewayPrefixFilter 靠 TRIM_APPNAME 推导前缀并剥离，与 context-path 叠加安全。
 # - use-relative-redirects: true 必须开启。UDS 转发会丢失外部 Host，Spring Boot 默认
 #   对无尾斜杠路径生成绝对重定向 Location: http://localhost/app/<appname>/，
 #   浏览器会跳到自身 localhost 而报 "Not Found"。开启后 Location 变为相对路径，
@@ -34,7 +37,7 @@ cat > "${ETC_DIR}/application-fnos.yml" <<EOFCONF
 server:
   port: ${SERVER_PORT}
   servlet:
-    context-path: /app/${APP_NAME}
+    context-path: /app/${GATEWAY_PATH}
   tomcat:
     use-relative-redirects: true
 ainvr:

@@ -32,7 +32,12 @@ APP_NAME=$(grep '^appname=' "$MANIFEST" | cut -d= -f2 | tr -d '[:space:]')
 PORT=$(grep '^service_port=' "$MANIFEST" | cut -d= -f2 | tr -d '[:space:]')
 DISPLAY_NAME=$(grep '^display_name=' "$MANIFEST" | cut -d= -f2 | tr -d '[:space:]')
 VERSION=$(grep '^version=' "$MANIFEST" | cut -d= -f2 | tr -d '[:space:]')
-echo "    appname=$APP_NAME  version=$VERSION  port=$PORT"
+# 飞牛统一网关的公开路径必须是 appname 的点号转横杠形式（appname 本身带点号时）。
+# 实证：fnOS 安装器对 gatewayPrefix=/app/top.zsunny.ainvr 判定 "not valid" 而拒绝注册，
+# 导致 app_service.gateway_prefix 为空、桌面图标 404；官方应用 cn.scnet.client /
+# trim.hermes 等带点号包名，网关路径均为点号转横杠（/app/cn-scnet-client 等）。
+GATEWAY_PATH=$(echo "$APP_NAME" | tr '.' '-')
+echo "    appname=$APP_NAME  gatewayPath=$GATEWAY_PATH  version=$VERSION  port=$PORT"
 
 # 非破坏式准备 build 目录（覆盖而非 rm -rf，避免误删/被安全钩子拦截）
 mkdir -p build
@@ -60,7 +65,7 @@ rm -f build/app/jre/lib/server/classes_nocoops.jsa \
       build/app/jre/lib/server/classes_nocoops_coh.jsa 2>/dev/null || true
 
 echo "==> 同步 ui/config 占位符"
-perl -pi -e "s/\{\{APP_NAME\}\}/$APP_NAME/g; s/\{\{SERVICE_PORT\}\}/$PORT/g; s/\{\{DISPLAY_NAME\}\}/$DISPLAY_NAME/g" build/app/ui/config
+perl -pi -e "s/\{\{APP_NAME\}\}/$APP_NAME/g; s/\{\{GATEWAY_PATH\}\}/$GATEWAY_PATH/g; s/\{\{SERVICE_PORT\}\}/$PORT/g; s/\{\{DISPLAY_NAME\}\}/$DISPLAY_NAME/g" build/app/ui/config
 
 echo "==> 复制图标"
 mkdir -p build/app/ui/images

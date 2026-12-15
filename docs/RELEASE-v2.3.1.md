@@ -28,8 +28,8 @@
 
 - 自本版起应用包名由 `ainvr` 变更为 **`top.zsunny.ainvr`**（开发者平台登记要求）。
 - **从旧包名版本升级**：直接覆盖安装会作为全新应用安装，数据不会自动迁移。迁移方法：安装新包后停止应用，把旧应用数据目录下的 `recordings/`、`.ainvr/`、`logs/` 复制到新应用数据目录，并把属主改为新应用运行用户，再启动。
-- 网页入口为 `/app/top.zsunny.ainvr/`（从桌面图标进入即可，无需手动输入）。
-- **网关路径、后端 context-path、桌面图标入口三者统一为 `/app/{appname}`**：飞牛桌面图标与统一网关路由都是按 `appname` 拼出 `/app/<appname>/`（安装时写入应用中心 `app_service.url`），并不读取 `ui/config` 里的 `url` 字段。因此 `gatewayPrefix`、`context-path`、启动脚本 `APP_PATH` 必须与 `appname=top.zsunny.ainvr` 完全一致。曾把路径解耦为无点号 `/app/ainvr`，导致桌面图标打开 `/app/top.zsunny.ainvr/` 时 404；本版已修正为带点号，与平台生成的入口一致。
+- 网页入口为 `/app/top-zsunny-ainvr/`（从桌面图标进入即可，无需手动输入）。
+- **网关公开路径 = 包名 appname 的点号转横杠**：`top.zsunny.ainvr` → `top-zsunny-ainvr`。飞牛安装器对带点号的 `gatewayPrefix`（如 `/app/top.zsunny.ainvr`）会判定 `has socket prefix ... but it is not valid` 而拒绝注册网关路由，导致桌面图标 404；官方带点号包名的应用（如 `cn.scnet.client` → `/app/cn-scnet-client`、`trim.hermes` → `/app/trim-hermes`）网关路径均为点号转横杠。因此 `ui/config` 的 `gatewayPrefix`/`url`、后端 `context-path`、启动脚本 `APP_PATH` 三处统一为 `/app/top-zsunny-ainvr`。包名 `appname` 本身仍保持 `top.zsunny.ainvr` 不变。
 
 ## 升级说明
 
