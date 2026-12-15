@@ -26,7 +26,7 @@
           "changelog": "六大功能更新：① Home Assistant 智能联动（MQTT 自动注册全部摄像头，AI 识别结果进自动化，无需 Frigate/HACS）；② 对讲喊话；③ 云台预置位（米家常看位置一键转到）；④ 双摄第二镜头；⑤ 事件快照归档；⑥ 飞牛桌面融合与主题「跟随系统」。稳定性：根治续片序号错位误判中断、快照短订阅打断时间轴；手机端改为稳定兼容画面并提升清晰度、移除无声音提示；兼容画面改为单连接 MJPEG 连续推帧，根治外网路径下频繁「取帧失败」。本版起包名变更为 top.zsunny.ainvr（原 ainvr）：从旧版本升级需卸载旧应用后安装新包，录像与配置可通过复制应用数据目录（recordings/ 与 .ainvr/）迁移。可直接覆盖升级（同包名 2.3.1 老包用户不受影响）。",
           "packages": {
             "x86": {
-              "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
+              "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
               "sha256": "839617ac9c2bf48e37478897e4be5cf8821375fb6c43583ba0711579df823a5a",
               "size": 203234389,
               "size_mb": 193.82
@@ -56,8 +56,8 @@
       "install_type": "系统空间",
       "service_port": "9099",
       "version": "2.3.1",
-      "download_url": "https://github.com/zsunny6658/ai-nvr/releases/download/v2.3.1/top.zsunny.ainvr.fpk",
-      "size": 203234389,
+    "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
+    "size": 203234389,
       "size_mb": 193.82
     }
   }
