@@ -31,6 +31,8 @@ public final class RtspServer {
     private static final Logger log = LoggerFactory.getLogger(RtspServer.class);
 
     private volatile int port;
+    /** 监听地址。Web 打包场景默认 127.0.0.1（安全回环），CLI 旧构造保持 0.0.0.0 全地址行为。 */
+    private final String bindAddress;
     private final StreamHub hub;
     private final CameraConnector connector;
     /** RTSP 下行访问令牌；非空时所有请求须带 {@code ?t=<token>} 才放行。CLI 路径传 null（不鉴权）。 */
@@ -41,15 +43,31 @@ public final class RtspServer {
     private EventExecutorGroup bizGroup;
     private Channel serverChannel;
 
+    /** CLI / 旧调用路径：保持原来的全地址监听行为（0.0.0.0），不改变既有本地调试用途。 */
     public RtspServer(int port, StreamHub hub, CameraConnector connector) {
-        this(port, hub, connector, null);
+        this(port, hub, connector, null, "0.0.0.0");
     }
 
     public RtspServer(int port, StreamHub hub, CameraConnector connector, String rtspToken) {
+        this(port, hub, connector, rtspToken, "0.0.0.0");
+    }
+
+    /**
+     * 可指定监听地址的构造，供 Web 打包场景使用。
+     *
+     * @param bindAddress 监听地址，如 {@code 127.0.0.1}（安全默认）或 {@code 0.0.0.0}（用户显式开启局域网直连）
+     */
+    public RtspServer(int port, StreamHub hub, CameraConnector connector, String rtspToken, String bindAddress) {
         this.port = port;
         this.hub = hub;
         this.connector = connector;
         this.rtspToken = rtspToken;
+        this.bindAddress = bindAddress == null || bindAddress.isBlank() ? "127.0.0.1" : bindAddress.trim();
+    }
+
+    /** 当前监听地址。 */
+    public String getBindAddress() {
+        return bindAddress;
     }
 
     public int getPort() {
@@ -89,7 +107,7 @@ public final class RtspServer {
                                 .addLast(biz, new RtspServerHandler(hub, connector, RtspServer.this::getToken));
                     }
                 });
-        return b.bind(listenPort).sync().channel();
+        return b.bind(bindAddress, listenPort).sync().channel();
     }
 
     /**

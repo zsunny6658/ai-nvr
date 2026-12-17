@@ -52,6 +52,7 @@ public class NvrConfig {
         // 启动令牌：Web 设置优先，缺省回落配置文件 invr.rtsp-token（v1.2.22）
         String savedToken = appSettingsStore.rtspToken();
         String token = savedToken != null ? savedToken : props.getRtspToken();
-        return new RtspServer(port, hub, connector, token);
+        // 监听地址：默认 127.0.0.1（安全回环，飞牛审核要求），向导开启局域网直连时为 0.0.0.0
+        return new RtspServer(port, hub, connector, token, props.getRtspBindAddress());
     }
 }

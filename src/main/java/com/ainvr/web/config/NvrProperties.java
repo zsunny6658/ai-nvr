@@ -9,6 +9,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class NvrProperties {
 
     private int rtspPort = 8554;
+    /**
+     * RTSP 下行监听地址。默认 127.0.0.1（仅本机回环），避免部署到具备公网 IPv6 的设备时
+     * Netty bind(port) 默认监听全地址（含 IPv6 ::）造成服务暴露。需要局域网 VLC 直连时，
+     * 由安装向导「允许局域网直连」开关改写为 0.0.0.0。空串按回环处理。
+     */
+    private String rtspBindAddress = "127.0.0.1";
     private String recordingDir = "recordings";
     private long recordSegmentSec = 120;
     /** 录像保留天数：0 表示永久保留，不自动清理；>0 时超出该天数的分段自动删除。 */
@@ -33,6 +39,15 @@ public class NvrProperties {
 
     public void setRtspPort(int rtspPort) {
         this.rtspPort = rtspPort;
+    }
+
+    public String getRtspBindAddress() {
+        return rtspBindAddress;
+    }
+
+    public void setRtspBindAddress(String rtspBindAddress) {
+        this.rtspBindAddress = rtspBindAddress == null || rtspBindAddress.isBlank()
+                ? "127.0.0.1" : rtspBindAddress.trim();
     }
 
     public String getRtspToken() {
