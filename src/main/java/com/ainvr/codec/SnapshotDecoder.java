@@ -134,6 +134,9 @@ public final class SnapshotDecoder {
         if (decoder == null) {
             throw new IllegalStateException("分配视频解码器上下文失败");
         }
+        // 一次性单帧截帧：单线程解码足够，避免每 25 秒 × 3 路反复开关解码器时
+        // 创建/销毁多线程帧解码池造成的 native 内存碎片与线程开销（v2.3.1 内存治理）
+        decoder.thread_count(1);
         int rc = avcodec_open2(decoder, codec, (org.bytedeco.ffmpeg.avutil.AVDictionary) null);
         if (rc < 0) {
             avcodec_free_context(decoder);

@@ -36,6 +36,12 @@ public final class CameraStream {
 
     /** 单个订阅者的有界队列容量（包）。录像写盘很快，正常不会触顶；满则丢该包并计数告警。 */
     private static final int SUBSCRIBER_QUEUE_CAPACITY = 1000;
+    /**
+     * 单个订阅者队列的字节硬上限（v2.3.1 内存治理）：队列按「包数」限界时，一个 3.5K 关键帧
+     * 可达数百 KB，1000 包足以在堆内囤积数百 MB 并在老年代堆积；增加字节维度背压，慢消费者
+     * 一旦积压到该上限即丢弃最旧趋势的新包并计数，把单订阅者囤积内存锁死在 32MB 以内。
+     */
+    private static final long SUBSCRIBER_QUEUE_MAX_BYTES = 32L * 1024 * 1024;
     /** GOP 缓存硬上限，防止极端情况下内存膨胀（3.5K 一个 GOP 通常远小于此）。 */
     private static final int GOP_MAX_BYTES = 16 * 1024 * 1024;
     /**
@@ -571,12 +577,19 @@ public final class CameraStream {
     private record PacketEvent(int generation, MissPacket packet) implements HubEvent {
     }
 
+    /** 背压字节判断（供契约测试直接验证）：当前已排队字节 + 新包字节是否超过上限。 */
+    static boolean exceedsByteBudget(long queuedBytes, int incomingBytes) {
+        return queuedBytes + Math.max(0, incomingBytes) > SUBSCRIBER_QUEUE_MAX_BYTES;
+    }
+
     private static final Object POISON = new Object();
 
     private final class Subscription {
         final StreamSink sink;
         @SuppressWarnings("unchecked")
         final BlockingQueue<Object> queue = new ArrayBlockingQueue<>(SUBSCRIBER_QUEUE_CAPACITY);
+        /** 队列内待分发媒体包的累计字节（背压第二维度，防止大帧按包数囤积）。 */
+        final java.util.concurrent.atomic.AtomicLong queuedBytes = new java.util.concurrent.atomic.AtomicLong();
         Thread dispatcher;
         volatile boolean open = true;
         long dropped;
@@ -594,17 +607,31 @@ public final class CameraStream {
         /** 新代数：旧积压包已无意义，清空后必达一个 reset。 */
         void dispatchReset(int gen) {
             queue.clear();
+            queuedBytes.set(0);
             queue.offer(new ResetEvent(gen));
         }
 
         void offerPacket(PacketEvent ev) {
+            byte[] payload = ev.packet().payload();
+            int size = payload == null ? 0 : payload.length;
+            // 字节硬上限优先于包数上限：满则丢包并计数，避免慢消费者把数百 MB 视频包压进老年代
+            if (exceedsByteBudget(queuedBytes.get(), size)) {
+                dropped++;
+                if (dropped == 1 || dropped % 200 == 0) {
+                    log.warn("[{}] 订阅者 {} 队列字节已达上限，丢弃 {} 包（消费者过慢）",
+                            did, sink.getClass().getSimpleName(), dropped);
+                }
+                return;
+            }
             if (!queue.offer(ev)) {
                 dropped++;
                 if (dropped == 1 || dropped % 200 == 0) {
                     log.warn("[{}] 订阅者 {} 队列已满，丢弃 {} 包（消费者过慢）",
                             did, sink.getClass().getSimpleName(), dropped);
                 }
+                return;
             }
+            queuedBytes.addAndGet(size);
         }
 
         void close() {
@@ -612,6 +639,7 @@ public final class CameraStream {
             // v1.2.15：积压包在退订时已无意义，清空后直接投递 POISON，让分发线程立即收尾；
             // 否则它还要排空最多 1000 个包，调用方 purge() 会与在途原生写帧长时间重叠。
             queue.clear();
+            queuedBytes.set(0);
             queue.offer(POISON);
         }
 
@@ -646,6 +674,11 @@ public final class CameraStream {
                     if (e instanceof ResetEvent r) {
                         sink.onReset(r.generation());
                     } else if (e instanceof PacketEvent p) {
+                        byte[] payload = p.packet().payload();
+                        if (payload != null) {
+                            // clamp 到 0：dispatchReset/close 会 clear 队列并置零，与在途 poll 存在竞态
+                            queuedBytes.updateAndGet(v -> Math.max(0L, v - payload.length));
+                        }
                         sink.onPacket(p.packet(), p.generation());
                     }
                 }

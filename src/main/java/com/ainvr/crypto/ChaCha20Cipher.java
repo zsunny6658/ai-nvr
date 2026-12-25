@@ -5,7 +5,6 @@ import org.bouncycastle.crypto.params.KeyParameter;
 import org.bouncycastle.crypto.params.ParametersWithIV;
 
 import java.security.SecureRandom;
-import java.util.Arrays;
 
 /**
  * MISS 会话媒体流/业务命令使用的 ChaCha20（RFC 8439 底层流密码，不带 Poly1305 认证）。
@@ -35,7 +34,7 @@ public final class ChaCha20Cipher {
         checkKey(key);
         byte[] nonce8 = new byte[NONCE_PREFIX_LEN];
         RANDOM.nextBytes(nonce8);
-        byte[] cipher = process(key, nonce8, plain);
+        byte[] cipher = crypt(key, nonce8, plain, 0, plain.length);
         byte[] out = new byte[NONCE_PREFIX_LEN + cipher.length];
         System.arraycopy(nonce8, 0, out, 0, NONCE_PREFIX_LEN);
         System.arraycopy(cipher, 0, out, NONCE_PREFIX_LEN, cipher.length);
@@ -47,22 +46,42 @@ public final class ChaCha20Cipher {
      */
     public static byte[] decode(byte[] key, byte[] data) {
         checkKey(key);
-        if (data == null || data.length <= NONCE_PREFIX_LEN) {
-            throw new IllegalArgumentException("密文长度不足，缺少 nonce 前缀");
-        }
-        byte[] nonce8 = Arrays.copyOfRange(data, 0, NONCE_PREFIX_LEN);
-        byte[] cipher = Arrays.copyOfRange(data, NONCE_PREFIX_LEN, data.length);
-        return process(key, nonce8, cipher);
+        return decode(key, data, 0, data == null ? 0 : data.length);
     }
 
-    private static byte[] process(byte[] key, byte[] nonce8, byte[] in) {
+    /**
+     * 从 {@code data[offset, offset + length)} 解密一段「8 字节 nonce 前缀 + 密文」，输出明文。
+     *
+     * <p>视频帧读取路径用它直接对大缓冲区切片解密，避免 {@code Arrays.copyOfRange} 先复制一份
+     * 整帧密文、再分配一份明文——每帧少一次大数组分配与拷贝（高帧率下显著减少 Humongous 对象）。</p>
+     */
+    public static byte[] decode(byte[] key, byte[] data, int offset, int length) {
+        checkKey(key);
+        if (data == null || offset < 0 || length <= NONCE_PREFIX_LEN
+                || offset > data.length || length > data.length - offset) {
+            throw new IllegalArgumentException("密文长度不足，缺少 nonce 前缀");
+        }
+        byte[] nonce = new byte[NONCE_FULL_LEN];
+        System.arraycopy(data, offset, nonce, 4, NONCE_PREFIX_LEN);
+        int cipherLen = length - NONCE_PREFIX_LEN;
+        byte[] out = new byte[cipherLen];
+        ChaCha7539Engine engine = newEngine(key, nonce);
+        engine.processBytes(data, offset + NONCE_PREFIX_LEN, cipherLen, out, 0);
+        return out;
+    }
+
+    private static byte[] crypt(byte[] key, byte[] nonce8, byte[] in, int inOff, int len) {
         byte[] nonce = new byte[NONCE_FULL_LEN];
         System.arraycopy(nonce8, 0, nonce, 4, NONCE_PREFIX_LEN);
+        byte[] out = new byte[len];
+        newEngine(key, nonce).processBytes(in, inOff, len, out, 0);
+        return out;
+    }
+
+    private static ChaCha7539Engine newEngine(byte[] key, byte[] nonce) {
         ChaCha7539Engine engine = new ChaCha7539Engine();
         engine.init(true, new ParametersWithIV(new KeyParameter(key), nonce));
-        byte[] out = new byte[in.length];
-        engine.processBytes(in, 0, in.length, out, 0);
-        return out;
+        return engine;
     }
 
     private static void checkKey(byte[] key) {

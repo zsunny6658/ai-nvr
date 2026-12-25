@@ -31,9 +31,9 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=113"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=114"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=113"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=114"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
         // v2.3.1 第四十六轮回归锁：移动端 WKWebView 的 WebCodecs VideoDecoder 崩溃/黑屏，
         // 必须禁用 canvas 直解、auto 模式走兼容画面；桌面保留 canvas。真机铁证：
         // iPhone iOS18.7 飞牛 App canvas 挂载成功后数秒 WebContent 崩溃（闪退），回放 HEVC 黑屏。

@@ -399,9 +399,8 @@ public final class MissClient implements AutoCloseable {
     public MissPacket readPacket() throws IOException {
         byte[] message = conn.readMediaMessage();
         byte[] header = Arrays.copyOfRange(message, 0, 32);
-        byte[] encryptedPayload = Arrays.copyOfRange(message, 32, message.length);
-
-        byte[] payload = ChaCha20Cipher.decode(sharedKey, encryptedPayload);
+        // 直接从 message 偏移 32 切片解密，省去整帧密文的 copyOfRange 拷贝（每帧少一次大数组分配）
+        byte[] payload = ChaCha20Cipher.decode(sharedKey, message, 32, message.length - 32);
 
         int codecId = le32(header, 4);
         int sequence = le32(header, 8);

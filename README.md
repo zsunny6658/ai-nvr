@@ -125,7 +125,7 @@ flowchart LR
 
 ### 飞牛 fnOS 用户（推荐）
 
-下载 GitHub Releases（或官网 <https://ainvr.zsunny.top/downloads/ainvr.fpk>）中的应用包，在飞牛 App 中心手动上传安装，按向导登录米家账号即可。覆盖升级保留全部配置与录像。
+下载 GitHub Releases（或官网 <https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk>）中的应用包，在飞牛 App 中心手动上传安装，按向导登录米家账号即可。覆盖升级保留全部配置与录像。
 
 ### 源码运行
 

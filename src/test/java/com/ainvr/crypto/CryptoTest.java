@@ -147,6 +147,24 @@ class CryptoTest {
     }
 
     @Test
+    void chacha20SliceEqualsFullDecode() {
+        // 内存治理：视频帧读取路径用切片解密避免整帧 copyOfRange，须与整段解密逐字节等价
+        byte[] key = new byte[32];
+        for (int i = 0; i < 32; i++) {
+            key[i] = (byte) (i + 7);
+        }
+        byte[] plain = "annex-b H265 IDR frame payload ...".getBytes();
+        byte[] encoded = ChaCha20Cipher.encode(key, plain);
+        int prefix = 32; // 模拟 MISS 32 字节头
+        int suffix = 16; // 模拟尾部无关字节
+        byte[] framed = new byte[prefix + encoded.length + suffix];
+        System.arraycopy(encoded, 0, framed, prefix, encoded.length);
+        byte[] sliced = ChaCha20Cipher.decode(key, framed, prefix, encoded.length);
+        assertArrayEquals(plain, sliced);
+        assertArrayEquals(ChaCha20Cipher.decode(key, encoded), sliced);
+    }
+
+    @Test
     void chacha20Rfc8439ZeroVector() {
         // RFC 8439 §2.3.2：全零 key、全零 12B nonce、counter=0，
         // 加密全零明文（即 keystream）前 16 字节：76 b8 e0 ad a0 f1 3d 90 40 5d 6a e5 53 86 bd 28

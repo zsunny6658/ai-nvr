@@ -26,6 +26,11 @@ JAVA_OPTS="${JAVA_OPTS} -Xshare:auto -Djava.security.egd=file:/dev/urandom"
 # 2026-11-25 凌晨三路取流线程连环 Java heap OOM 无现场可查，加此参数后下次 OOM
 # 直接留 hprof 取证，不再盲猜泄漏点。堆转储约 512MB，注意 logs 目录容量。
 JAVA_OPTS="${JAVA_OPTS} -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=logs/"
+# v2.3.1 加固：默认 Serial GC 单线程 Full GC 在老年代逼近满时 STW 可达数十秒，
+# 叠加整机 Swap 打满后换页进一步放大停顿，表现为「运行几天后打开要半分钟」。
+# 强制 G1GC（增量回收 + 目标停顿 200ms）并开启 GC 日志便于取证，始终在最后追加，
+# 不受 install_callback / config_callback 重写 jvm.conf 影响。
+JAVA_OPTS="${JAVA_OPTS} -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -Xlog:gc*:file=logs/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"
 # v1.2.23 修复：手动输入含中文的目录（如 /vol2/1000/影视/cam）时目录名全部变成 '?'。
 # 根因：fnOS 容器 locale 为 C/POSIX，JVM 启动时 sun.jnu.encoding 退化为 ANSI_X3.4-1968，
 # java.io.File / 环境变量（含 fnOS 注入的授权路径）中的非 ASCII 字符在 native 层全部被

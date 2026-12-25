@@ -5,7 +5,7 @@
     "homepage": "https://github.com/zsunny6658/ai-nvr",
     "distributor": "Sunny",
     "description": "aiNVR 官方源：AI 增强小米摄像头 NVR（飞牛 fnOS fpk），基于开源项目 i-nvr（GPL-2.0）二次开发并延续同许可",
-    "updated_at": "2026-12-14T21:20:00+08:00"
+    "updated_at": "2026-12-25T14:46:00+08:00"
   },
   "apps": {
     "top.zsunny.ainvr": {
@@ -21,6 +21,18 @@
       "bug_report_url": "https://github.com/zsunny6658/ai-nvr/issues",
       "license": "GPL-2.0",
       "releases": {
+        "2.3.2": {
+          "updated_at": "2026-12-25T14:46:00+08:00",
+          "changelog": "稳定性与性能更新（可直接覆盖升级，配置与录像全部保留）：优化长时间运行内存占用与响应速度——视频包解密改为切片处理、减少大对象分配；订阅队列新增字节上限，防止慢消费者积压；单次截帧解码器改为单线程，减少原生内存碎片；默认启用 G1GC 并开启 GC 日志，避免长时间运行卡顿。功能、界面与 2.3.1 一致，默认仅监听回环地址，主界面仍走飞牛统一网关。",
+          "packages": {
+            "x86": {
+              "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
+              "sha256": "692a8197ff5fa20f6597c34c96baffc5c8d2d64839c2b145d69638a430ce3dd8",
+              "size": 203232847,
+              "size_mb": 193.82
+            }
+          }
+        },
         "2.3.1": {
           "updated_at": "2026-12-14T21:20:00+08:00",
           "changelog": "六大功能更新：① Home Assistant 智能联动（MQTT 自动注册全部摄像头，AI 识别结果进自动化，无需 Frigate/HACS）；② 对讲喊话；③ 云台预置位（米家常看位置一键转到）；④ 双摄第二镜头；⑤ 事件快照归档；⑥ 飞牛桌面融合与主题「跟随系统」。稳定性：根治续片序号错位误判中断、快照短订阅打断时间轴；手机端改为稳定兼容画面并提升清晰度、移除无声音提示；兼容画面改为单连接 MJPEG 连续推帧，根治外网路径下频繁「取帧失败」。本版起包名变更为 top.zsunny.ainvr（原 ainvr）：从旧版本升级需卸载旧应用后安装新包，录像与配置可通过复制应用数据目录（recordings/ 与 .ainvr/）迁移。可直接覆盖升级（同包名 2.3.1 老包用户不受影响）。",
@@ -46,7 +58,7 @@
           }
         }
       },
-      "sha256": "32d1774a3dd9e57f34950e40af561a63f95eb3ebb92c081e6439e1246289bffd",
+      "sha256": "692a8197ff5fa20f6597c34c96baffc5c8d2d64839c2b145d69638a430ce3dd8",
       "icon_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/website/images/icon.png",
       "readme_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/README.md",
       "categories": [
@@ -55,10 +67,10 @@
       ],
       "install_type": "系统空间",
       "service_port": "9099",
-      "version": "2.3.1",
-    "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
-    "size": 203233630,
-      "size_mb": 193.81
+      "version": "2.3.2",
+      "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
+      "size": 203232847,
+      "size_mb": 193.82
     }
   }
 }

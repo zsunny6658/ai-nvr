@@ -25,7 +25,7 @@ fi
 
 # 安装向导里用户输入的 JVM 配置（第二十七轮起推荐 1024MB：3 路取流 + AI + 转码
 # 在 512m 下长时间运行有堆 OOM 风险，2026-11-25 真机实锤）
-JVM_XMX="${wizard_jvm_xmx:-1024}"
+JVM_XMX="${wizard_jvm_xmx:-1280}"
 JVM_XMS="${wizard_jvm_xms:-256}"
 
 # 生成 Spring Boot 配置：
