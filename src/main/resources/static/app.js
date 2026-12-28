@@ -3,6 +3,10 @@
     'use strict';
 
     var $ = function (id) { return document.getElementById(id); };
+    /* 访问密码长度约束：必须与后端 AccessKeyStore.MIN_LEN / MAX_LEN 保持一致。
+       v2.3.3 修复：此前前端按 6 位校验提示、后端却要求 10 位，两个提示互相矛盾；
+       现统一由本常量驱动，并有契约测试锁定，防止再次漂移。 */
+    var ACCESS_PW_MIN = 10, ACCESS_PW_MAX = 64;
     var state = {
         errLog: [], // v2.3.1 前端错误环形记录（上报 Issue 时随诊断报告带上）
         deviceFilter: 'all', // v2.3.1 摄像头筛选：all / online / sleeping / offline
@@ -581,7 +585,8 @@
     async function submitSetup() {
         var p1 = $('setupPw1').value, p2 = $('setupPw2').value;
         if (!p1 || !p2) { showSetupError('请输入并再次确认访问密码'); return; }
-        if (p1.length < 6) { showSetupError('访问密码至少 6 位'); return; }
+        if (p1.length < ACCESS_PW_MIN) { showSetupError('访问密码至少 ' + ACCESS_PW_MIN + ' 位'); return; }
+        if (p1.length > ACCESS_PW_MAX) { showSetupError('访问密码不能超过 ' + ACCESS_PW_MAX + ' 位'); return; }
         if (p1 !== p2) { showSetupError('两次输入的密码不一致'); return; }
         $('btnSetup').disabled = true;
         try {
@@ -2694,8 +2699,8 @@
         $('setPwError').hidden = true;
         $('setPwError').textContent = '';
         if (!oldPw) { showPwError('请输入当前密码'); return; }
-        if (!newPw || newPw.length < 6) { showPwError('新密码至少 6 位'); return; }
-        if (newPw.length > 64) { showPwError('新密码不能超过 64 位'); return; }
+        if (!newPw || newPw.length < ACCESS_PW_MIN) { showPwError('新密码至少 ' + ACCESS_PW_MIN + ' 位'); return; }
+        if (newPw.length > ACCESS_PW_MAX) { showPwError('新密码不能超过 ' + ACCESS_PW_MAX + ' 位'); return; }
         if (newPw.trim() === '') { showPwError('新密码不能全为空白字符'); return; }
         if (newPw !== newPw2) { showPwError('两次输入的新密码不一致'); return; }
         if (!confirm('确认修改门禁访问密码？\n修改后需用新密码解锁，原一键解锁链接将失效。')) return;
