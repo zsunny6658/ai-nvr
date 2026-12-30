@@ -1177,3 +1177,19 @@ body.sdk-host .sdk-only { display: inline-block !important; }
 @media (max-width: 640px) {
     .app-footer { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ===== v2.3.3 米家联动规则编辑器 ===== */
+.milink-rule {
+    border: 1px solid var(--line-strong); border-radius: 10px;
+    padding: 10px 12px; margin: 0 0 10px;
+    display: grid; gap: 8px;
+}
+.milink-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.milink-label { color: var(--muted); font-size: 12px; flex: 0 0 auto; }
+.milink-row select {
+    max-width: 180px; padding: 5px 8px; border-radius: 8px;
+    border: 1px solid var(--line-strong); background: var(--bg, transparent); color: var(--ink);
+    font-size: 13px;
+}
+.milink-gap { flex: 1 1 auto; }
+.milink-rule .ml-msg { margin-left: 4px; }

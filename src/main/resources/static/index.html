@@ -12,7 +12,7 @@
     <base href="./">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230e1116'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%2322d3ee'/%3E%3C/svg%3E">
     <title>aiNVR · AI 增强摄像头 NVR</title>
-    <link rel="stylesheet" href="style.css?v=115">
+    <link rel="stylesheet" href="style.css?v=116">
 </head>
 <body>
 
@@ -371,6 +371,17 @@
                     </div>
                     <div id="setMqttMsg" class="muted small"></div>
                     <p class="muted small" id="setMqttStatus"></p>
+                </div>
+                <div class="set-card set-card-wide" data-sgroup="ha">
+                    <h3>米家联动</h3>
+                    <p class="muted small">AI 识别到人形 / 车辆 / 宠物（或画面变动）时，自动执行米家设备动作（如深夜有人 → 开灯）。走米家云端通道（与登录账号一致），目标设备需在米家 App 中可见；每条规则带冷却时间，避免连续触发。<br>「打开 / 关闭」预设使用通用开关属性（siid 2 / piid 1，适配大多数灯、插座）；设备不响应时改用「自定义」填米家 spec 的 siid / piid / value。</p>
+                    <label class="ev-switch"><input type="checkbox" id="setMiLinkEnabled"> 启用米家联动</label>
+                    <div id="miLinkRules"></div>
+                    <div class="set-actions">
+                        <button class="btn" id="btnMiLinkAdd" type="button">添加规则</button>
+                        <button class="btn primary" id="btnSaveMiLink" type="button">保存联动设置</button>
+                    </div>
+                    <div id="setMiLinkMsg" class="muted small"></div>
                 </div>
                 <div class="set-card set-card-wide" data-sgroup="storage">
                     <h3>录像参数</h3>
@@ -1089,9 +1100,9 @@
 <div id="toast" class="toast"></div>
 
 <script src="vendor/hls.min.js"></script>
-<script src="vendor/mp4box.all.min.js?v=115"></script>
-<script type="module" src="vendor/trimapp-bridge.js?v=115"></script>
-<script src="watchdog.js?v=115"></script>
-<script src="app.js?v=115"></script>
+<script src="vendor/mp4box.all.min.js?v=116"></script>
+<script type="module" src="vendor/trimapp-bridge.js?v=116"></script>
+<script src="watchdog.js?v=116"></script>
+<script src="app.js?v=116"></script>
 </body>
 </html>

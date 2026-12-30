@@ -78,6 +78,8 @@ public class AppSettingsStore {
     /** v2.3.1 事件快照归档：{enabled: bool, dir: 绝对路径}。 */
     private static final String KEY_SNAPSHOT_ARCHIVE = "snapshotArchive";
     private static final String KEY_MQTT = "mqtt";
+    /** v2.3.3 米家联动：{enabled: bool, rules: [...]}。 */
+    private static final String KEY_MI_LINK = "miLink";
     /** v2.3.1 Issue 上报令牌：{github: PAT, gitee: 私人令牌}；仅用于用户自己仓库的 issue 创建。 */
     private static final String KEY_REPORT_TOKENS = "reportTokens";
     private static final TypeReference<LinkedHashMap<String, Object>> MAP_TYPE = new TypeReference<>() {};
@@ -557,6 +559,92 @@ public class AppSettingsStore {
         persist(m);
     }
 
+    // ===================== 米家联动（v2.3.3） =====================
+
+    /** 米家联动规则上限（防误操作 / 误导入超大列表）。 */
+    static final int MI_LINK_MAX_RULES = 20;
+    /** 米家联动支持的事件类型（与 AI 检测精化产物 + 画面变动一致）。 */
+    private static final java.util.Set<String> MI_LINK_EVENT_TYPES =
+            java.util.Set.of("motion", "person", "vehicle", "pet");
+
+    /**
+     * v2.3.3 米家联动设置（settings.json 的 {@code miLink} 子对象）：
+     * {@code {enabled: bool, rules: [{id, eventType, sourceDid, targetDid, targetName,
+     * siid, piid, value, cooldownSec}]}}。读取与保存共用同一清洗逻辑，非法规则直接丢弃。
+     */
+    public Map<String, Object> miLink() {
+        return normalizeMiLink(all().get(KEY_MI_LINK));
+    }
+
+    /** 保存米家联动设置（整表替换，逐条清洗后落盘）。 */
+    public synchronized void saveMiLink(Map<String, Object> in) {
+        Map<String, Object> m = all();
+        m.put(KEY_MI_LINK, normalizeMiLink(in));
+        persist(m);
+    }
+
+    /** 米家联动设置清洗：enabled 布尔化、规则逐条校验（无效丢弃、超量截断）。 */
+    public static Map<String, Object> normalizeMiLink(Object v) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("enabled", false);
+        out.put("rules", new ArrayList<Map<String, Object>>());
+        if (!(v instanceof Map<?, ?> raw)) {
+            return out;
+        }
+        out.put("enabled", Boolean.parseBoolean(String.valueOf(raw.get("enabled"))));
+        Object rules = raw.get("rules");
+        if (!(rules instanceof List<?> list)) {
+            return out;
+        }
+        List<Map<String, Object>> cleaned = new ArrayList<>();
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+        for (Object o : list) {
+            if (cleaned.size() >= MI_LINK_MAX_RULES) {
+                break;
+            }
+            if (!(o instanceof Map<?, ?> r)) {
+                continue;
+            }
+            Map<String, Object> rule = normalizeMiLinkRule(r, seenIds);
+            if (rule != null) {
+                cleaned.add(rule);
+            }
+        }
+        out.put("rules", cleaned);
+        return out;
+    }
+
+    /** 单条规则清洗：缺目标设备 / 事件类型非法 / value 非 Boolean 或 Number 一律丢弃。 */
+    private static Map<String, Object> normalizeMiLinkRule(Map<?, ?> raw, java.util.Set<String> seenIds) {
+        String targetDid = strOrEmpty(raw.get("targetDid"));
+        if (targetDid.isEmpty()) {
+            return null;
+        }
+        String eventType = strOrEmpty(raw.get("eventType"));
+        if (!MI_LINK_EVENT_TYPES.contains(eventType)) {
+            return null;
+        }
+        Object value = raw.get("value");
+        if (!(value instanceof Boolean) && !(value instanceof Number)) {
+            return null;
+        }
+        String id = strOrEmpty(raw.get("id"));
+        while (id.isEmpty() || !seenIds.add(id)) {
+            id = "r" + Long.toHexString(System.nanoTime());
+        }
+        Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("id", id);
+        rule.put("eventType", eventType);
+        rule.put("sourceDid", strOrEmpty(raw.get("sourceDid")));
+        rule.put("targetDid", targetDid);
+        rule.put("targetName", strOrEmpty(raw.get("targetName")));
+        rule.put("siid", intOr(raw.get("siid"), 2, 1, 65535));
+        rule.put("piid", intOr(raw.get("piid"), 1, 1, 65535));
+        rule.put("value", value); // Boolean / Number 原样保留，JSON 序列化不变形
+        rule.put("cooldownSec", intOr(raw.get("cooldownSec"), 60, 5, 3600));
+        return rule;
+    }
+
     private static String strOrEmpty(Object v) {
         return v == null ? "" : String.valueOf(v).trim();
     }
@@ -992,7 +1080,7 @@ public class AppSettingsStore {
             KEY_HLS_IDLE_SEC, KEY_HLS_AUDIO, KEY_HLS_PREWARM, KEY_SHARE_EVENT_DURATION_SEC,
             KEY_SHARE_SSE_HEARTBEAT_SEC, KEY_SHARE_PAGE_RELOAD_SEC, KEY_SHARE_CONFIG_POLL_SEC,
             KEY_DEVICE_QUALITY, KEY_PTZ_MODE, KEY_MOTION, KEY_MOTION_EXCLUDE_ZONES, KEY_NOTIFY, KEY_AI,
-            KEY_DUAL_LENS, KEY_SNAPSHOT_ARCHIVE, KEY_MQTT, KEY_DEVICE_ORDER);
+            KEY_DUAL_LENS, KEY_SNAPSHOT_ARCHIVE, KEY_MQTT, KEY_DEVICE_ORDER, KEY_MI_LINK);
 
     /**
      * v2.1.0 配置导入：只接受 {@link #IMPORTABLE_KEYS} 中的键，整体替换后原子落盘。

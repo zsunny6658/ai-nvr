@@ -804,6 +804,7 @@
             // v2.3.1 第二十一轮：设备到达后同步刷新米家设备控制下拉——此前只在
             // 进入设置分组时填一次，手机上先开设置后到设备时显示「尚未发现摄像头」
             refreshMiotDevSelect();
+            fillMiLinkRowOptions(); // v2.3.3 米家联动的触发摄像头下拉同步刷新
             if (forceRefresh || structureChanged) {
                 renderDevices();
             } else {
@@ -2052,6 +2053,8 @@
             renderSnapshotArchive(s);
             // v2.3.1 Home Assistant（MQTT）
             renderMqtt(s);
+            // v2.3.3 米家联动
+            renderMiLink(s);
             // 分段时长
             $('setSegmentInput').value = s.segmentSec;
             $('setSegmentHint').textContent = (s.segmentCustomized ? '当前为自定义值，默认 ' + s.defaultSegmentSec + ' 秒。' : '当前为默认值。')
@@ -3317,6 +3320,231 @@
             $('setMqttMsg').textContent = '✗ 测试失败：' + (e.message || '未知错误');
         } finally {
             btn.disabled = false;
+        }
+    }
+
+    /* ---------- v2.3.3 米家联动 ---------- */
+    var miLinkDevices = null;   // 米家账号设备缓存 [{did,name,model,online}]（首次需要时拉取）
+    var miLinkRules = [];       // 编辑中的规则副本（保存前不落盘）
+    var miLinkDirty = false;    // 有未保存编辑时不回写，防设置轮询冲掉
+    var miLinkDevicesLoading = false;
+
+    function renderMiLink(s) {
+        var m = (s && s.miLink) || {};
+        if (miLinkDirty) { return; } // 有未保存编辑：只显示提示，不回写表单
+        $('setMiLinkEnabled').checked = m.enabled === true;
+        miLinkRules = Array.isArray(m.rules) ? JSON.parse(JSON.stringify(m.rules)) : [];
+        renderMiLinkRules();
+        $('setMiLinkMsg').textContent = miLinkRules.length
+            ? '已配置 ' + miLinkRules.length + ' 条规则' + (m.enabled === true ? '，联动中' : '（总开关未启用）')
+            : '尚未配置规则。';
+        // 已有保存规则但设备列表未加载：自动拉一次（失败不重试，可手动添加规则触发）
+        if (miLinkDevices === null && !miLinkDevicesLoading
+            && miLinkRules.some(function (r) { return r.targetDid; })) {
+            refreshMiLinkDevices();
+        }
+    }
+
+    var MI_LINK_TYPES = [
+        ['person', 'AI 人形'], ['vehicle', 'AI 车辆'], ['pet', 'AI 宠物'], ['motion', '画面变动']
+    ];
+
+    function renderMiLinkRules() {
+        var box = $('miLinkRules');
+        if (!miLinkRules.length) { box.innerHTML = ''; return; }
+        var html = miLinkRules.map(function (r, i) {
+            return '<div class="milink-rule" data-idx="' + i + '">' +
+                '<div class="milink-row">' +
+                '<span class="milink-label">触发</span>' +
+                '<select class="ml-type">' + MI_LINK_TYPES.map(function (t) {
+                    return '<option value="' + t[0] + '"' + (r.eventType === t[0] ? ' selected' : '') + '>' + t[1] + '</option>';
+                }).join('') + '</select>' +
+                '<select class="ml-src" title="触发摄像头"><option value="">全部摄像头</option></select>' +
+                '</div>' +
+                '<div class="milink-row">' +
+                '<span class="milink-label">执行</span>' +
+                '<select class="ml-target" title="目标米家设备"><option value="">（点「刷新设备列表」加载）</option></select>' +
+                '<select class="ml-act">' +
+                '<option value="on"' + (r.value === true && r.siid === 2 && r.piid === 1 ? ' selected' : '') + '>打开</option>' +
+                '<option value="off"' + (r.value === false && r.siid === 2 && r.piid === 1 ? ' selected' : '') + '>关闭</option>' +
+                '<option value="custom"' + (!(r.value === true || r.value === false) || r.siid !== 2 || r.piid !== 1 ? ' selected' : '') + '>自定义</option>' +
+                '</select>' +
+                '<span class="ml-custom" ' + (r.value === true || r.value === false ? 'hidden' : '') + '>' +
+                'siid <input type="number" class="ml-siid" min="1" max="65535" value="' + (r.siid || 2) + '" style="width:74px"> ' +
+                'piid <input type="number" class="ml-piid" min="1" max="65535" value="' + (r.piid || 1) + '" style="width:74px"> ' +
+                'value <input type="text" class="ml-value" value="' + esc(String(r.value)) + '" style="width:80px" title="布尔 true/false 或数值">' +
+                '</span>' +
+                '</div>' +
+                '<div class="milink-row">' +
+                '<span class="milink-label">冷却</span>' +
+                '<input type="number" class="ml-cd" min="5" max="3600" value="' + (r.cooldownSec || 60) + '" style="width:80px"> 秒内不重复执行' +
+                '<span class="milink-gap"></span>' +
+                '<button class="btn tiny ml-run" type="button">执行一次</button>' +
+                '<button class="btn tiny danger ml-del" type="button">删除</button>' +
+                '<span class="ml-msg muted small"></span>' +
+                '</div>' +
+                '</div>';
+        }).join('');
+        box.innerHTML = html;
+        box.querySelectorAll('.milink-rule').forEach(function (el) { wireMiLinkRow(el); });
+    }
+
+    /** 把摄像头与米家设备列表填进已渲染的行（行级 select 保留用户已选值）。 */
+    function fillMiLinkRowOptions() {
+        // 副镜头虚拟条目 did 带 '#'，不能作为联动触发源（与 refreshMiotDevSelect 同一过滤规则）
+        var cams = (state.devices || []).filter(function (d) { return String(d.did).indexOf('#') < 0; });
+        $('miLinkRules').querySelectorAll('.milink-rule').forEach(function (el, i) {
+            var r = miLinkRules[i];
+            if (!r) return;
+            var src = el.querySelector('.ml-src');
+            var cur = r.sourceDid || '';
+            src.innerHTML = '<option value="">全部摄像头</option>' + cams.map(function (c) {
+                return '<option value="' + esc(c.did) + '">' + esc(c.name || c.did) + '</option>';
+            }).join('');
+            src.value = cur;
+            if (src.selectedIndex < 0) src.value = '';
+            var tgt = el.querySelector('.ml-target');
+            var tcur = r.targetDid || '';
+            tgt.innerHTML = (miLinkDevices || []).map(function (d) {
+                return '<option value="' + esc(d.did) + '">' + esc(d.name || d.did) + (d.online ? '' : '（离线）') + '</option>';
+            }).join('') || '<option value="">（点「刷新设备列表」加载）</option>';
+            tgt.value = tcur;
+            if (tgt.selectedIndex < 0) tgt.value = '';
+        });
+    }
+
+    /** 拉取米家设备列表（联动目标选择器），成功后回填所有行。 */
+    async function refreshMiLinkDevices() {
+        var msg = $('setMiLinkMsg');
+        miLinkDevicesLoading = true;
+        msg.textContent = '正在拉取米家设备列表…';
+        try {
+            miLinkDevices = await api('api/milink/devices');
+            fillMiLinkRowOptions();
+            msg.textContent = '已加载 ' + miLinkDevices.length + ' 台米家设备。';
+        } catch (e) {
+            if (e.status === 401) { scheduleGateRelock(); return; }
+            msg.textContent = '设备列表拉取失败：' + (e.message || '') + '（需先登录米家账号）';
+        } finally {
+            miLinkDevicesLoading = false;
+        }
+    }
+
+    function wireMiLinkRow(el) {
+        var i = parseInt(el.getAttribute('data-idx'), 10);
+        // 任一控件变更即标记脏：loadSettings 轮询期间不回写表单，防冲掉未保存编辑
+        el.addEventListener('change', function () { miLinkDirty = true; });
+        el.querySelector('.ml-type').addEventListener('change', function () { miLinkRules[i].eventType = this.value; });
+        el.querySelector('.ml-src').addEventListener('change', function () { miLinkRules[i].sourceDid = this.value; });
+        el.querySelector('.ml-target').addEventListener('change', function () {
+            miLinkRules[i].targetDid = this.value;
+            var d = (miLinkDevices || []).filter(function (x) { return x.did === this; }, this.value)[0];
+            if (d) miLinkRules[i].targetName = d.name || '';
+        });
+        el.querySelector('.ml-act').addEventListener('change', function () {
+            var custom = this.value === 'custom';
+            el.querySelector('.ml-custom').hidden = !custom;
+            if (!custom) {
+                miLinkRules[i].siid = 2;
+                miLinkRules[i].piid = 1;
+                miLinkRules[i].value = this.value === 'on';
+            }
+        });
+        el.querySelector('.ml-cd').addEventListener('change', function () {
+            miLinkRules[i].cooldownSec = parseInt(this.value, 10) || 60;
+        });
+        el.querySelector('.ml-del').addEventListener('click', function () {
+            miLinkDirty = true;
+            miLinkRules.splice(i, 1);
+            renderMiLinkRules();
+        });
+        el.querySelector('.ml-run').addEventListener('click', async function () {
+            collectMiLinkRow(el, i);
+            var rule = miLinkRules[i];
+            var msg = el.querySelector('.ml-msg');
+            if (!rule.targetDid) { msg.textContent = '请先选择目标设备'; return; }
+            var btn = this;
+            btn.disabled = true;
+            msg.textContent = '执行中…';
+            try {
+                await api('api/milink/test', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(rule)
+                });
+                msg.textContent = '✓ 已执行';
+            } catch (e) {
+                if (e.status === 401) { scheduleGateRelock(); return; }
+                msg.textContent = '✗ ' + (e.message || '执行失败');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+        el.querySelectorAll('.ml-custom input').forEach(function (inp) {
+            inp.addEventListener('change', function () {
+                var v = el.querySelector('.ml-value').value.trim();
+                var parsed = v === 'true' ? true : v === 'false' ? false : (isNaN(parseFloat(v)) ? v : parseFloat(v));
+                miLinkRules[i].siid = parseInt(el.querySelector('.ml-siid').value, 10) || 2;
+                miLinkRules[i].piid = parseInt(el.querySelector('.ml-piid').value, 10) || 1;
+                miLinkRules[i].value = parsed;
+            });
+        });
+    }
+
+    /** 把行内控件状态收敛回规则对象（保存 / 执行前调用）。 */
+    function collectMiLinkRow(el, i) {
+        var r = miLinkRules[i];
+        if (!r) return;
+        r.eventType = el.querySelector('.ml-type').value;
+        r.sourceDid = el.querySelector('.ml-src').value;
+        r.targetDid = el.querySelector('.ml-target').value;
+        var act = el.querySelector('.ml-act').value;
+        if (act === 'on') { r.siid = 2; r.piid = 1; r.value = true; }
+        else if (act === 'off') { r.siid = 2; r.piid = 1; r.value = false; }
+        else {
+            r.siid = parseInt(el.querySelector('.ml-siid').value, 10) || 2;
+            r.piid = parseInt(el.querySelector('.ml-piid').value, 10) || 1;
+            var v = el.querySelector('.ml-value').value.trim();
+            r.value = v === 'true' ? true : v === 'false' ? false : (isNaN(parseFloat(v)) ? v : parseFloat(v));
+        }
+        r.cooldownSec = parseInt(el.querySelector('.ml-cd').value, 10) || 60;
+    }
+
+    function addMiLinkRule() {
+        if (miLinkRules.length >= 20) { toast('最多 20 条规则', 'err'); return; }
+        miLinkDirty = true;
+        miLinkRules.push({
+            id: 'r' + Date.now().toString(16),
+            eventType: 'person', sourceDid: '', targetDid: '', targetName: '',
+            siid: 2, piid: 1, value: true, cooldownSec: 60
+        });
+        renderMiLinkRules();
+        fillMiLinkRowOptions();
+        if (!miLinkDevices && !miLinkDevicesLoading) { refreshMiLinkDevices(); }
+    }
+
+    async function saveMiLink() {
+        $('miLinkRules').querySelectorAll('.milink-rule').forEach(function (el) {
+            collectMiLinkRow(el, parseInt(el.getAttribute('data-idx'), 10));
+        });
+        var enabled = $('setMiLinkEnabled').checked;
+        var bad = miLinkRules.filter(function (r) { return !r.targetDid; });
+        if (enabled && bad.length) {
+            toast('有规则未选择目标设备，请补全或删除', 'err');
+            return;
+        }
+        try {
+            var s = await api('api/settings/mi-link', {
+                method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: enabled, rules: miLinkRules })
+            });
+            state.settings = s;
+            miLinkDirty = false;
+            renderMiLink(s);
+            toast(enabled ? '米家联动已启用（' + miLinkRules.length + ' 条规则）' : '米家联动已关闭', 'ok');
+        } catch (e) {
+            if (e.status === 401) { scheduleGateRelock(); return; }
+            $('setMiLinkMsg').textContent = e.message || '保存失败';
+            toast('保存失败：' + (e.message || '未知错误'), 'err');
         }
     }
 
@@ -7215,6 +7443,9 @@
         $('btnTestArchiveDir').addEventListener('click', verifyArchiveDir);
         $('btnSaveMqtt').addEventListener('click', saveMqtt);
         $('btnTestMqtt').addEventListener('click', testMqtt);
+        // v2.3.3 米家联动
+        $('btnMiLinkAdd').addEventListener('click', addMiLinkRule);
+        $('btnSaveMiLink').addEventListener('click', saveMiLink);
         $('btnSaveSegment').addEventListener('click', saveSegment);
         $('btnSaveRtsp').addEventListener('click', saveRtsp);
         $('btnSaveRtspToken').addEventListener('click', saveRtspToken);

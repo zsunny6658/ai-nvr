@@ -31,9 +31,9 @@ class StaticAssetContractTest {
 
         assertTrue(html.contains("btnPreviewBack"), "预览弹层缺少应用内返回按钮");
         assertTrue(html.contains("btnPlayerBack"), "回放弹层缺少应用内返回按钮");
-        assertTrue(html.contains("v=115"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
+        assertTrue(html.contains("v=116"), "静态资源版本号未同步升级，WebView 会命中旧缓存");
         // v2.3.1 第四十二轮回归锁：WebCodecs+canvas 直解（App 宿主 video 播放必被系统全屏接管）
-        assertTrue(html.contains("vendor/mp4box.all.min.js?v=115"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
+        assertTrue(html.contains("vendor/mp4box.all.min.js?v=116"), "缺少 mp4box vendor 脚本（canvas 直解解复用依赖）");
         // v2.3.1 第四十六轮回归锁：移动端 WKWebView 的 WebCodecs VideoDecoder 崩溃/黑屏，
         // 必须禁用 canvas 直解、auto 模式走兼容画面；桌面保留 canvas。真机铁证：
         // iPhone iOS18.7 飞牛 App canvas 挂载成功后数秒 WebContent 崩溃（闪退），回放 HEVC 黑屏。
@@ -190,8 +190,8 @@ class StaticAssetContractTest {
                     "伪全屏（fs-fake）必须有可见退出按钮");
         }
         // v2.3.1 第二十一轮回归锁：米家下拉随设备列表刷新 / 时间刻度抽稀 / 回放诊断与续播加固
-        assertTrue(js.contains("refreshMiotDevSelect();\n            if (forceRefresh || structureChanged)"),
-                "设备到达后应刷新米家设备控制下拉（手机上先开设置后到设备显示空）");
+        assertTrue(js.contains("refreshMiotDevSelect();\n            fillMiLinkRowOptions();"),
+                "设备到达后应刷新米家设备控制下拉与联动摄像头下拉（手机上先开设置后到设备显示空）");
         assertTrue(js.contains("labelEvery") && js.contains("majorSpacingPx"),
                 "回放时间刻度标签应按容器宽度动态抽稀（手机端重叠）");
         assertTrue(js.contains("回放视频加载失败"),
@@ -441,5 +441,12 @@ class StaticAssetContractTest {
         assertTrue(js.contains("saveRtspToken"), "缺少令牌保存逻辑");
         assertTrue(js.contains("rtspToken"), "缺少令牌接口字段");
         assertTrue(css.contains(".dir-manual"), "缺少手动路径行样式");
+        // v2.3.3 米家联动：设置页卡片 + 规则编辑器 + 接口路径必须随包发布
+        assertTrue(html.contains("miLinkRules"), "设置页缺少米家联动规则容器");
+        assertTrue(html.contains("btnSaveMiLink"), "设置页缺少米家联动保存按钮");
+        assertTrue(js.contains("renderMiLinkRules"), "缺少米家联动规则渲染逻辑");
+        assertTrue(js.contains("api/settings/mi-link"), "缺少米家联动设置接口路径");
+        assertTrue(js.contains("api/milink/devices"), "缺少米家设备列表接口路径");
+        assertTrue(css.contains(".milink-rule"), "缺少米家联动规则编辑器样式");
     }
 }

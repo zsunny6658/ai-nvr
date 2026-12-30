@@ -14,6 +14,7 @@ import com.ainvr.web.service.AiDetectService;
 import com.ainvr.web.service.DeviceCatalog;
 import com.ainvr.web.service.DeviceProbe;
 import com.ainvr.web.service.HlsService;
+import com.ainvr.web.service.MiLinkService;
 import com.ainvr.web.service.QualityAdvisor;
 import com.ainvr.web.service.HaMqttService;
 import com.ainvr.web.service.RecordingService;
@@ -70,6 +71,7 @@ public class SettingsController {
     private final AiDetectService aiDetectService;
     private final SnapshotArchiveService snapshotArchive;
     private final HaMqttService mqtt;
+    private final MiLinkService miLink;
 
     public SettingsController(RecordingService recordingService, RtspServer rtspServer,
                               NvrProperties props, AppSettingsStore settingsStore,
@@ -77,7 +79,8 @@ public class SettingsController {
                               ObjectMapper mapper, AiDetectService aiDetectService,
                               HlsService hlsService, ShareEventService shareEventService,
                               DeviceCatalog catalog, StreamHub streamHub, DeviceProbe deviceProbe,
-                              SnapshotArchiveService snapshotArchive, HaMqttService mqtt) {
+                              SnapshotArchiveService snapshotArchive, HaMqttService mqtt,
+                              MiLinkService miLink) {
         this.recordingService = recordingService;
         this.rtspServer = rtspServer;
         this.props = props;
@@ -93,6 +96,7 @@ public class SettingsController {
         this.aiDetectService = aiDetectService;
         this.snapshotArchive = snapshotArchive;
         this.mqtt = mqtt;
+        this.miLink = miLink;
     }
 
     /** 聚合返回全部设置（录像相关 + 实时 RTSP 端口）。 */
@@ -109,7 +113,40 @@ public class SettingsController {
         m.put("ai", aiDetectService.status());
         m.put("snapshotArchive", settingsStore.snapshotArchive());
         m.put("mqtt", mqttInfo());
+        m.put("miLink", settingsStore.miLink());
         return m;
+    }
+
+    /** v2.3.3 米家联动设置保存（整表替换，逐条清洗，无效规则丢弃）。 */
+    @org.springframework.web.bind.annotation.PutMapping("/settings/mi-link")
+    public Map<String, Object> updateMiLink(@RequestBody(required = false) java.util.Map<String, Object> body) {
+        if (body == null) {
+            throw ApiException.badRequest("缺少请求体");
+        }
+        settingsStore.saveMiLink(body);
+        return getSettings();
+    }
+
+    /** v2.3.3 米家账号设备列表（联动目标选择器；含非摄像头设备）。 */
+    @GetMapping("/milink/devices")
+    public List<Map<String, Object>> miLinkDevices() {
+        return miLink.listDevices();
+    }
+
+    /** v2.3.3 联动规则「执行一次」（真机验证目标设备是否响应）。 */
+    @org.springframework.web.bind.annotation.PostMapping("/milink/test")
+    public Map<String, Object> testMiLinkRule(@RequestBody(required = false) java.util.Map<String, Object> rule) {
+        if (rule == null) {
+            throw ApiException.badRequest("缺少规则参数");
+        }
+        try {
+            miLink.execute(rule);
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(e.getMessage());
+        }
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("ok", true);
+        return resp;
     }
 
     /** MQTT 设置（密码只回传是否已设置的布尔位，不回显明文）。 */
