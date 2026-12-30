@@ -211,6 +211,8 @@ public final class Mp4SegmentRecorder {
     private Thread worker;
     private volatile boolean started;
     private volatile boolean running;
+    /** v2.3.3 B2：stop() 重入防护，避免重复投递 EOF / 重复 join。 */
+    private volatile boolean stopped;
     private volatile Throwable fatal;
 
     // 每段输出资源（录制线程独占）
@@ -356,15 +358,21 @@ public final class Mp4SegmentRecorder {
 
     /** 停止并收尾（写出 trailer、关闭所有文件）。 */
     public void stop() {
-        if (!started) {
+        if (!started || stopped) {
             return;
         }
+        stopped = true;
         running = false;
         videoQueue.offer(EOF, 0);
         try {
             worker.join(15_000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+        if (worker.isAlive()) {
+            // v2.3.3 B2：15 秒未退出说明收尾（trailer/磁盘 IO）卡死——绝不能从调用线程触碰
+            // native 上下文，只做高噪告警供 watchdog/自保机制捕捉；worker 退出后自行走 finally 清理。
+            log.error("[{}] 录像线程收尾 15s 未退出（trailer/IO 卡死？），停止等待，等待其自行收尾", did);
         }
         if (fatal != null) {
             log.warn("[{}] 录像线程异常结束：{}", did, fatal.toString());
@@ -852,7 +860,8 @@ public final class Mp4SegmentRecorder {
         } catch (Throwable t) {
             log.warn("[{}] 刷出 AAC 尾帧异常：{}", did, t.toString());
         }
-        freeSegmentAudio();
+        // v2.3.3 B2：先写出 trailer，再释放段内资源。此前 AAC 编码链路在 trailer 前
+        // 释放，trailer 写出阶段存在引用刚释放 native 上下文的窗口（12-14 hs_err 嫌疑路径）。
         try {
             int trc = av_write_trailer(outCtx);
             if (trc < 0) {
@@ -861,6 +870,7 @@ public final class Mp4SegmentRecorder {
         } catch (Throwable t) {
             log.warn("[{}] 写 trailer 异常：{}", did, t.toString());
         }
+        freeSegmentAudio();
         try {
             avio_closep(outCtx.pb());
             // 置空 pb，避免随后 avformat_free_context 对同一 AVIOContext 双重释放

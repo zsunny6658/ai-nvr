@@ -66,6 +66,14 @@ public class SnapshotService {
     /** v2.3.3 内存治理：按 DID 池化复用截帧解码器，消除每 25s×N 路反复创建/销毁 native 上下文的碎片。 */
     private final SnapshotDecoderPool decoderPool = new SnapshotDecoderPool();
 
+    /** v2.3.3 B3 内存自保：true 时暂停预热/保鲜后台负载（用户主动截帧不受影响）。 */
+    private volatile boolean warmThrottled;
+
+    /** 内存自保水位回调用：进入自保暂停后台保鲜，退出后恢复。 */
+    public void setWarmThrottled(boolean throttled) {
+        warmThrottled = throttled;
+    }
+
     private final StreamHub hub;
     private final CameraConnector connector;
     private final DeviceProbe deviceProbe;
@@ -238,6 +246,9 @@ public class SnapshotService {
 
     /** 启动预热：对全部在线摄像头各截一帧（休眠 / 不可达跳过）。目录晚到时由第二轮兜底。 */
     void warmAllPass() {
+        if (warmThrottled) {
+            return; // v2.3.3 B3 内存自保：高压期暂停预热负载
+        }
         try {
             for (CameraDevice d : catalog.all()) {
                 if (d == null || !d.online()) {
@@ -252,6 +263,9 @@ public class SnapshotService {
 
     /** 热度保鲜：只刷近期被请求过的摄像头与尚有缓存帧的摄像头，超窗即完全静默。 */
     void warmHotPass() {
+        if (warmThrottled) {
+            return; // v2.3.3 B3 内存自保：高压期暂停保鲜负载
+        }
         try {
             long now = System.currentTimeMillis();
             hot.entrySet().removeIf(e -> now - e.getValue() > HOT_TTL_MS);
