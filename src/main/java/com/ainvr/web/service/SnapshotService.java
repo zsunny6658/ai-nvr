@@ -1,6 +1,7 @@
 package com.ainvr.web.service;
 
 import com.ainvr.codec.SnapshotDecoder;
+import com.ainvr.codec.SnapshotDecoderPool;
 import com.ainvr.hub.CameraConnector;
 import com.ainvr.hub.StreamHub;
 import com.ainvr.hub.StreamSink;
@@ -27,7 +28,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * 摄像头实时截帧服务：对外提供“按 DID 取当前一帧 JPEG”。
  *
- * <p>每次请求创建一个一次性 {@link SnapshotDecoder} 作为 {@link StreamSink} 订阅全局
+ * <p>每次请求从 {@link SnapshotDecoderPool} 借出一个 {@link SnapshotDecoder} 作为 {@link StreamSink} 订阅全局
  * {@link StreamHub}——与录像 / RTSP / HLS 复用同一条摄像头上游，不额外建连；新订阅会立即
  * 收到 Hub 回放的当前 GOP（以 IDR 起始），热态下通常数十毫秒即可出帧。解码线程为该订阅
  * 专属的派发线程，请求线程仅等待结果。首帧到手（或超时）后立即退订并释放全部 native 资源。</p>
@@ -61,6 +62,9 @@ public class SnapshotService {
     private static final long HOT_TTL_MS = 10 * 60_000L;
     /** 缓存无主回收期：非热门且超过该时长的缓存帧在扫描中清掉，后台完全静默。 */
     private static final long CACHE_IDLE_MS = HOT_TTL_MS;
+
+    /** v2.3.3 内存治理：按 DID 池化复用截帧解码器，消除每 25s×N 路反复创建/销毁 native 上下文的碎片。 */
+    private final SnapshotDecoderPool decoderPool = new SnapshotDecoderPool();
 
     private final StreamHub hub;
     private final CameraConnector connector;
@@ -163,7 +167,7 @@ public class SnapshotService {
             throw new ApiException(503, "当前截帧请求过多，请稍后再试");
         }
 
-        SnapshotDecoder decoder = new SnapshotDecoder();
+        SnapshotDecoder decoder = decoderPool.borrow(did);
         CompletableFuture<byte[]> result = new CompletableFuture<>();
         StreamSink sink = new StreamSink() {
             @Override
@@ -209,7 +213,12 @@ public class SnapshotService {
             throw new ApiException(500, "截帧请求被中断");
         } finally {
             hub.unsubscribe(did, sink);
-            decoder.close();
+            // 异常收场的解码器不入池（状态不可信）；正常/超时收场复位后复用
+            if (result.isCompletedExceptionally()) {
+                decoder.close();
+            } else {
+                decoderPool.release(did, decoder);
+            }
             inflight.release();
         }
     }
@@ -220,6 +229,7 @@ public class SnapshotService {
         log.debug("SnapshotService 关闭，在途请求 {} 个", MAX_INFLIGHT - inflight.availablePermits());
         warmer.shutdownNow();
         refreshPool.shutdownNow();
+        decoderPool.close();
         cache.clear();
         hot.clear();
     }

@@ -178,6 +178,8 @@ public final class LiveFrameDecoder {
         if (decoder == null) {
             throw new IllegalStateException("分配视频解码器上下文失败");
         }
+        // v2.3.3 内存治理：解码统一单线程，避免多线程解码上下文的线程池与堆栈开销累积
+        decoder.thread_count(1);
         int rc = avcodec_open2(decoder, codec, (org.bytedeco.ffmpeg.avutil.AVDictionary) null);
         if (rc < 0) {
             avcodec_free_context(decoder);
@@ -226,6 +228,7 @@ public final class LiveFrameDecoder {
             // MJPEG 默认档，预览作为移动端唯一常态通道后用户反馈清晰度不足。
             enc.flags(enc.flags() | AV_CODEC_FLAG_QSCALE);
             enc.global_quality(FF_QP2LAMBDA * 3);
+            enc.thread_count(1);
             int rc = avcodec_open2(enc, jpegCodec, (org.bytedeco.ffmpeg.avutil.AVDictionary) null);
             if (rc < 0) {
                 throw new IllegalStateException("打开 MJPEG 编码器失败：" + ffmpegError(rc));

@@ -176,6 +176,7 @@ public final class SnapshotDecoder {
             enc.height(height);
             enc.pix_fmt(AV_PIX_FMT_YUVJ420P);
             enc.time_base(new AVRational().num(1).den(25));
+            enc.thread_count(1);
             int rc = avcodec_open2(enc, jpegCodec, (org.bytedeco.ffmpeg.avutil.AVDictionary) null);
             if (rc < 0) {
                 throw new IllegalStateException("打开 MJPEG 编码器失败：" + ffmpegError(rc));

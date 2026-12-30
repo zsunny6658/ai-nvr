@@ -671,6 +671,7 @@ public final class HlsSink implements StreamSink {
                 opusDec.sample_fmt(AV_SAMPLE_FMT_FLTP);
                 opusDec.channels(2);
                 opusDec.channel_layout(AV_CH_LAYOUT_STEREO);
+                opusDec.thread_count(1);
                 if (avcodec_open2(opusDec, decCodec, (AVDictionary) null) < 0) {
                     throw new IllegalStateException("Opus 解码器打开失败");
                 }
@@ -686,6 +687,7 @@ public final class HlsSink implements StreamSink {
                 aacEnc.channels(2);
                 aacEnc.channel_layout(AV_CH_LAYOUT_STEREO);
                 aacEnc.time_base(TB_AUDIO);
+                aacEnc.thread_count(1);
                 if (avcodec_open2(aacEnc, encCodec, (AVDictionary) null) < 0) {
                     throw new IllegalStateException("AAC 编码器打开失败");
                 }

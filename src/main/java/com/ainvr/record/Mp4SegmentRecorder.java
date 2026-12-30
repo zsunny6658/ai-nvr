@@ -658,6 +658,7 @@ public final class Mp4SegmentRecorder {
         p.position(0).put(head, 0, head.length);
         opusDec.extradata(p);
         opusDec.extradata_size(head.length);
+        opusDec.thread_count(1);
         if (avcodec_open2(opusDec, codec, (AVDictionary) null) < 0) {
             avcodec_free_context(opusDec);
             opusDec = null;
@@ -680,6 +681,7 @@ public final class Mp4SegmentRecorder {
         aacEnc.sample_rate(AAC_SAMPLE_RATE);
         aacEnc.sample_fmt(AV_SAMPLE_FMT_FLTP);
         aacEnc.bit_rate((long) AAC_BITRATE * audioChannels);
+        aacEnc.thread_count(1);
         if (avcodec_open2(aacEnc, codec, (AVDictionary) null) < 0) {
             freeSegmentAudio();
             return false;

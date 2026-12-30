@@ -131,6 +131,8 @@ public final class H264Transcoder implements AutoCloseable {
         if (dec == null || enc == null) {
             throw new IllegalStateException("分配转码上下文失败");
         }
+        // v2.3.3 内存治理：解码统一单线程，避免多线程解码上下文的线程池与堆栈开销累积
+        dec.thread_count(1);
         if (avcodec_open2(dec, decCodec, (AVDictionary) null) < 0) {
             throw new IllegalStateException("打开 HEVC 解码器失败");
         }
@@ -189,6 +191,8 @@ public final class H264Transcoder implements AutoCloseable {
         av_dict_set(opt, "g", "15", 0);
         av_dict_set(opt, "keyint_min", "15", 0);
         av_dict_set(opt, "sc_threshold", "0", 0);
+        // libx264 默认按核数开线程；转码常驻每路一个上下文，统一单线程防线程膨胀
+        enc.thread_count(1);
         int rc = avcodec_open2(enc, avcodec_find_encoder(AV_CODEC_ID_H264), opt);
         av_dict_free(opt);
         if (rc < 0) {
