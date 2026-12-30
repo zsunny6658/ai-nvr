@@ -226,16 +226,22 @@
         </profile>
         <profile>
             <id>fnos</id>
+            <!-- v2.3.3 C1：native classifier 参数化。x86（默认）：mvn package -Pfnos；
+                 ARM64：mvn package -Pfnos -Dnative.classifier=linux-arm64 -Dfnos.final.name=ainvr-fnos-arm -->
+            <properties>
+                <native.classifier>linux-x86_64</native.classifier>
+                <fnos.final.name>ainvr-fnos</fnos.final.name>
+            </properties>
             <dependencies>
                 <dependency>
                     <groupId>org.bytedeco</groupId>
                     <artifactId>ffmpeg</artifactId>
                     <version>${ffmpeg.version}</version>
-                    <classifier>linux-x86_64</classifier>
+                    <classifier>${native.classifier}</classifier>
                 </dependency>
             </dependencies>
             <build>
-                <finalName>ainvr-fnos</finalName>
+                <finalName>${fnos.final.name}</finalName>
             </build>
         </profile>
     </profiles>

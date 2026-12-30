@@ -2,28 +2,66 @@
 # macOS / Linux 版 fpk 打包脚本（等价于 Windows 的 build.bat）
 # 关键：必须经由官方 fnpack 产出 fpk（内部为 app.tgz + manifest.checksum），
 #       严禁手工 tar 整体打包（fnOS 安装会报「解压 app.tgz 失败」）。
-# 用法：在 飞牛打包/ 目录下执行  bash make_fpk.sh
+# 用法：在 飞牛打包/ 目录下执行
+#       bash make_fpk.sh                    # x86_64（默认）
+#       ARCH=arm64 bash make_fpk.sh         # ARM64（需 input/jre-arm64 与 ainvr-fnos-arm.jar）
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 REPO_ROOT="$(cd .. && pwd)"
-# fpk 用 -Pfnos 产出的 Linux-only jar：不含 Windows FFmpeg native（省 23 MiB，启动少解压一个包）。
-# 默认 target/ainvr.jar 仍是双平台，供本地 Windows / macOS 直接 java -jar 调试，能力不变。
-APP_JAR="${REPO_ROOT}/target/ainvr-fnos.jar"
+# v2.3.3 C1：架构参数化。x86 用 input/jre + target/ainvr-fnos.jar；
+# arm64 用 input/jre-arm64 + target/ainvr-fnos-arm.jar（-Pfnos -Dnative.classifier=linux-arm64 构建）。
+ARCH="${ARCH:-x86}"
+case "$ARCH" in
+  x86)
+    APP_JAR="${REPO_ROOT}/target/ainvr-fnos.jar"
+    JRE_DIR="input/jre"
+    PLATFORM="x86"
+    FPK_SUFFIX=""
+    ;;
+  arm64)
+    APP_JAR="${REPO_ROOT}/target/ainvr-fnos-arm.jar"
+    JRE_DIR="input/jre-arm64"
+    PLATFORM="arm"
+    FPK_SUFFIX="-arm64"
+    ;;
+  *) echo "[ERROR] 未知架构 ${ARCH}（可选 x86 / arm64）"; exit 1 ;;
+esac
 
-echo "==> 检查前置文件"
+echo "==> 检查前置文件（ARCH=${ARCH}）"
 [ -f "$APP_JAR" ] || {
   echo "[ERROR] 未找到 $APP_JAR"
-  echo "        请先执行: mvn clean package -Pfnos"
+  if [ "$ARCH" = "arm64" ]; then
+    echo "        请先执行: mvn clean package -Pfnos -Dnative.classifier=linux-arm64 -Dfnos.final.name=ainvr-fnos-arm"
+  else
+    echo "        请先执行: mvn clean package -Pfnos"
+  fi
   echo "        （target/ainvr.jar 是双平台开发包，不用于 fpk）"
   exit 1
 }
-[ -f input/jre/bin/java ] || { echo "[ERROR] 未找到 input/jre/bin/java（需 Linux x64 JRE）"; exit 1; }
+[ -f "$JRE_DIR/bin/java" ] || {
+  echo "[ERROR] 未找到 $JRE_DIR/bin/java（需 Linux $([ "$ARCH" = "arm64" ] && echo ARM64 || echo x64) JRE）"
+  if [ "$ARCH" = "arm64" ]; then
+    echo "        请下载 Temurin JRE aarch64 解包到 input/jre-arm64（bin/java 可执行）"
+  fi
+  exit 1
+}
 # 防回归：误用双平台 jar 会让 fpk 白白大 23 MiB、启动还多解压一个 native 包
 if command -v unzip >/dev/null 2>&1 && unzip -Z1 "$APP_JAR" | grep -q 'windows-x86_64'; then
   echo "[ERROR] $APP_JAR 仍含 Windows FFmpeg native，请用 mvn clean package -Pfnos 重新构建"
   exit 1
+fi
+# 防架构错配：arm 包里混入 x86 native（反之亦然）会在设备上 UnsatisfiedLinkError
+if command -v unzip >/dev/null 2>&1; then
+  if [ "$ARCH" = "arm64" ] && unzip -Z1 "$APP_JAR" | grep -q 'linux-x86_64'; then
+    echo "[ERROR] $APP_JAR 含 linux-x86_64 native，ARM 包必须用 -Dnative.classifier=linux-arm64 构建"
+    exit 1
+  fi
+  if [ "$ARCH" = "x86" ] && unzip -Z1 "$APP_JAR" | grep -q 'linux-arm64'; then
+    echo "[ERROR] $APP_JAR 含 linux-arm64 native，请用默认 -Pfnos（x86）构建"
+    exit 1
+  fi
 fi
 
 # 从 manifest 解析占位符
@@ -37,7 +75,7 @@ VERSION=$(grep '^version=' "$MANIFEST" | cut -d= -f2 | tr -d '[:space:]')
 # 导致 app_service.gateway_prefix 为空、桌面图标 404；官方应用 cn.scnet.client /
 # trim.hermes 等带点号包名，网关路径均为点号转横杠（/app/cn-scnet-client 等）。
 GATEWAY_PATH=$(echo "$APP_NAME" | tr '.' '-')
-echo "    appname=$APP_NAME  gatewayPath=$GATEWAY_PATH  version=$VERSION  port=$PORT"
+echo "    appname=$APP_NAME  gatewayPath=$GATEWAY_PATH  version=$VERSION  port=$PORT  platform=$PLATFORM"
 
 # 非破坏式准备 build 目录（覆盖而非 rm -rf，避免误删/被安全钩子拦截）
 mkdir -p build
@@ -52,7 +90,7 @@ cp "$REPO_ROOT/LICENSE" build/LICENSE
 
 echo "==> 复制 JRE 与 app.jar"
 mkdir -p build/app/jre
-rsync -a --exclude 'jmxremote.password.template' input/jre/ build/app/jre/
+rsync -a --exclude 'jmxremote.password.template' "$JRE_DIR/" build/app/jre/
 cp "$APP_JAR" build/app/app.jar
 cp template/manifest build/app/manifest
 
@@ -66,6 +104,9 @@ rm -f build/app/jre/lib/server/classes_nocoops.jsa \
 
 echo "==> 同步 ui/config 占位符"
 perl -pi -e "s/\{\{APP_NAME\}\}/$APP_NAME/g; s/\{\{GATEWAY_PATH\}\}/$GATEWAY_PATH/g; s/\{\{SERVICE_PORT\}\}/$PORT/g; s/\{\{DISPLAY_NAME\}\}/$DISPLAY_NAME/g" build/app/ui/config
+
+# v2.3.3 C1：manifest 架构占位符（顶层与 app/manifest 两份都要替换）
+perl -pi -e "s/^platform=\\{\\{PLATFORM\\}\\}/platform=$PLATFORM/" build/manifest build/app/manifest
 
 echo "==> 复制图标"
 mkdir -p build/app/ui/images
@@ -125,6 +166,12 @@ mkdir -p output
 ( cd build && "$FNPACK_BIN" build )
 mv build/*.fpk output/
 OUT=$(ls -t output/*.fpk | head -1)
+if [ -n "$FPK_SUFFIX" ]; then
+  # ARM 包改名避免与 x86 包同名混淆（安装器按 manifest platform 判别，文件名仅供分发区分）
+  DEST="output/$(basename "$OUT" .fpk)$FPK_SUFFIX.fpk"
+  mv "$OUT" "$DEST"
+  OUT="$DEST"
+fi
 
 echo "==> 完成: $OUT"
 ls -lh "$OUT"
