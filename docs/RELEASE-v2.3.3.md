@@ -53,6 +53,13 @@
 
 - 覆盖安装即可，配置、米家登录会话、录像与事件数据均不受影响；旧版平铺录像自动兼容。
 - 包名与网关路径不变：`appname=top.zsunny.ainvr`，网页入口 `/app/top-zsunny-ainvr/`（从桌面图标进入即可）；默认仅监听回环地址，如需局域网直连可在安装向导显式开启。
-- 按设备架构选择安装包：x86_64 机型用 `top.zsunny.ainvr.fpk`，ARM64 机型用 `top.zsunny.ainvr-arm64.fpk`。
+- 按设备架构选择安装包（两包不可混用，包内 manifest `platform` 分别为 `x86` / `arm`）：
+
+  | 设备架构 | 安装包 | manifest platform | SHA256 |
+  |---|---|---|---|
+  | x86_64 | `top.zsunny.ainvr.fpk` | `x86` | `b87b6198d0d009d338741c0910545af79bf5965dccaca35b7e1776c81a260f19` |
+  | ARM64 | `top.zsunny.ainvr-arm64.fpk` | `arm` | `d3f84594dcbe800b9a06c307ed0133c7eafee3b343df8500608bbb19d6328bb9` |
+
+- 覆盖安装即可，无需先卸载；若从 v2.3.2 及更早版本升级，录像目录结构自动兼容，无需手工迁移。
 - 米家设备联动需先在设置页登录米家账号并拉取设备列表；规则默认关闭总开关，配置完成后启用。
 - 本版基于 GPL-2.0 开源发行，沿用上游 i-nvr（by IndSvr，GPL-2.0）署名。

@@ -5,7 +5,7 @@
     "homepage": "https://github.com/zsunny6658/ai-nvr",
     "distributor": "Sunny",
     "description": "aiNVR 官方源：AI 增强小米摄像头 NVR（飞牛 fnOS fpk），基于开源项目 i-nvr（GPL-2.0）二次开发并延续同许可",
-    "updated_at": "2026-12-31T09:35:00+08:00"
+    "updated_at": "2026-12-31T09:52:00+08:00"
   },
   "apps": {
     "top.zsunny.ainvr": {
@@ -23,20 +23,20 @@
       "license": "GPL-2.0",
       "releases": {
         "2.3.3": {
-          "updated_at": "2026-12-31T09:35:00+08:00",
+          "updated_at": "2026-12-31T09:52:00+08:00",
           "changelog": "Release 2.3.3 智能联动与存储优化（可直接覆盖升级，配置与录像全部保留）：① 新增米家设备联动——AI 人形/车辆/宠物/画面变动事件可直接触发米家灯、插座等设备的开/关或自定义动作，支持按摄像头与事件类型配置规则、冷却时间与单条测试执行；② 录像分段按日期分层存储（recordings/yyyy-MM-dd/），回放按日期直达、过期整目录秒删，旧版平铺录像自动兼容无需迁移；③ 长时间运行稳定性再加固：全编解码上下文单线程化、截帧解码器按设备池化复用、内存水位自保与快照预热自动降级、录像收尾原子化消除崩溃窗口；④ 新增 ARM64 平台 fpk，自带同版本 JRE 并签名；⑤ 同步补齐官网与 README 的功能介绍。默认仅监听回环地址，主界面仍走飞牛统一网关。",
           "packages": {
             "x86": {
               "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
-              "sha256": "7483612f2e8afb101affb70d0ff0c434b968c41a786e6f40b6350c017f92a621",
-              "size": 203242042,
+              "sha256": "b87b6198d0d009d338741c0910545af79bf5965dccaca35b7e1776c81a260f19",
+              "size": 203241111,
               "size_mb": 193.83
             },
             "arm": {
               "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr-arm64.fpk",
-              "sha256": "6c59a0071303a16a536cfef3602b3f1b4893ac134aa17d0aa7483a43fe780078",
-              "size": 210090208,
-              "size_mb": 200.36
+              "sha256": "d3f84594dcbe800b9a06c307ed0133c7eafee3b343df8500608bbb19d6328bb9",
+              "size": 201803705,
+              "size_mb": 192.46
             }
           }
         },
@@ -77,7 +77,7 @@
           }
         }
       },
-      "sha256": "7483612f2e8afb101affb70d0ff0c434b968c41a786e6f40b6350c017f92a621",
+      "sha256": "b87b6198d0d009d338741c0910545af79bf5965dccaca35b7e1776c81a260f19",
       "icon_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/website/images/icon.png",
       "readme_url": "https://raw.githubusercontent.com/zsunny6658/ai-nvr/main/README.md",
       "categories": [
@@ -88,7 +88,7 @@
       "service_port": "9099",
       "version": "2.3.3",
       "download_url": "https://ainvr.zsunny.top/downloads/top.zsunny.ainvr.fpk",
-      "size": 203242042,
+      "size": 203241111,
       "size_mb": 193.83
     }
   }
