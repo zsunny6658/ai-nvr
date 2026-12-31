@@ -164,13 +164,14 @@ echo "==> 生成 fpk（官方 fnpack）"
 FNPACK_BIN="$(cd "$(dirname "$FNPACK_BIN")" && pwd)/$(basename "$FNPACK_BIN")"
 mkdir -p output
 ( cd build && "$FNPACK_BIN" build )
-mv build/*.fpk output/
-OUT=$(ls -t output/*.fpk | head -1)
 if [ -n "$FPK_SUFFIX" ]; then
-  # ARM 包改名避免与 x86 包同名混淆（安装器按 manifest platform 判别，文件名仅供分发区分）
-  DEST="output/$(basename "$OUT" .fpk)$FPK_SUFFIX.fpk"
-  mv "$OUT" "$DEST"
+  # ARM 包直接落到带后缀的目标名，避免先 mv 到 output/ 覆盖同名的 x86 产物
+  DEST="output/${APP_NAME}${FPK_SUFFIX}.fpk"
+  mv build/*.fpk "$DEST"
   OUT="$DEST"
+else
+  mv build/*.fpk output/
+  OUT=$(ls -t output/*.fpk | head -1)
 fi
 
 echo "==> 完成: $OUT"

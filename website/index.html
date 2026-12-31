@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>aiNVR · AI 增强小米摄像头 NVR</title>
-<meta name="description" content="aiNVR：纯 Java 自研的小米摄像头网络录像机（NVR），私有协议直连、单通道复用、本地 AI 识别（人/车/宠物）、画面变动侦测、时间轴回放、免登录共享大屏，以飞牛 fnOS 应用（fpk）形态交付，开箱即用。">
+<meta name="description" content="aiNVR：纯 Java 自研的小米摄像头网络录像机（NVR），私有协议直连、单通道复用、本地 AI 识别（人/车/宠物）、画面变动侦测、米家设备与 Home Assistant 联动、日期分层录像与时间轴回放、免登录共享大屏，以飞牛 fnOS 应用（fpk）形态交付，开箱即用。">
 <link rel="icon" type="image/png" href="images/icon.png?v=2">
 <style>
 :root{
@@ -209,7 +209,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
 <nav class="topnav">
   <div class="container topnav-inner">
     <a class="brand" href="#top">
-      <img src="images/icon.png?v=2" alt="aiNVR">aiNVR<span class="ver">v2.3.2</span>
+      <img src="images/icon.png?v=2" alt="aiNVR">aiNVR<span class="ver">v2.3.3</span>
     </a>
     <div class="topnav-links">
       <a href="#features">功能特性</a>
@@ -231,7 +231,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
         <span>Java 17</span><span>Spring Boot 3</span><span>Netty</span><span>JavaCV (FFmpeg)</span><span>ONNX Runtime</span><span>飞牛 fnOS fpk</span>
       </div>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="/downloads/top.zsunny.ainvr.fpk">下载 v2.3.2</a>
+        <a class="btn btn-primary" href="/downloads/top.zsunny.ainvr.fpk">下载 v2.3.3</a>
         <a class="btn btn-ghost" href="https://github.com/zsunny6658/ai-nvr" target="_blank" rel="noopener">查看源码</a>
       </div>
     </div>
@@ -308,7 +308,22 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
       <div class="feat">
         <div class="ico">📦</div>
         <h3>飞牛 fnOS 应用</h3>
-        <p>应用中心安装 / 覆盖升级，数据目录自动迁移，配置一键备份恢复，GPLv2 许可随包发行。</p>
+        <p>x86_64 / ARM64 双平台签名 fpk 随包自带对应 Linux JRE，应用中心安装 / 覆盖升级，数据目录自动迁移，配置一键备份恢复，GPLv2 许可随包发行。</p>
+      </div>
+      <div class="feat">
+        <div class="ico">💡</div>
+        <h3>米家设备联动</h3>
+        <p>人形 / 车辆 / 宠物 / 画面变动事件直接触发米家灯、插座的开 / 关或自定义属性动作，复用米家云端会话自动续期；支持按摄像头配置规则、独立冷却与「执行一次」真机验证，不阻塞事件主链路。</p>
+      </div>
+      <div class="feat">
+        <div class="ico">🗂️</div>
+        <h3>录像按日期分层存储</h3>
+        <p>新分段保存在 录像目录/yyyy-MM-dd/ 下，回放按日期直达、过期清理整目录秒删、容量水位跨日期最旧优先；单目录规模恒定可控，旧版平铺录像自动兼容、无需迁移。</p>
+      </div>
+      <div class="feat">
+        <div class="ico">🛡️</div>
+        <h3>长时间运行稳定性</h3>
+        <p>切片解密 + 队列字节背压 + 编解码全链路单线程与截帧解码器池化，控制堆与原生内存增长；内存水位自保在极端负载下自动降级快照预热，录像收尾原子化，G1GC 保障响应平稳。</p>
       </div>
     </div>
   </div>
@@ -324,7 +339,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
     <div class="shots">
       <div class="shot"><img src="images/01-cameras.png" alt="监控台总览" loading="lazy"><div class="cap"><b>监控台总览与设备列表</b><span>摄像头卡顶部为最近快照，点击画面直接进入实时预览</span></div></div>
       <div class="shot"><img src="images/02-events.png" alt="事件告警" loading="lazy"><div class="cap"><b>事件告警与本地 AI 检测</b><span>人形 / 车辆 / 宠物分类，快照大图与直达回放</span></div></div>
-      <div class="shot"><img src="images/03-recordings.png" alt="录像文件" loading="lazy"><div class="cap"><b>录像文件</b><span>2 分钟 fMP4 分段，在线播放、下载、删除</span></div></div>
+      <div class="shot"><img src="images/03-recordings.png" alt="录像文件" loading="lazy"><div class="cap"><b>录像文件</b><span>2 分钟 fMP4 分段按日期分文件夹，在线播放、下载、删除</span></div></div>
       <div class="shot"><img src="images/04-playback.png" alt="时间轴回放" loading="lazy"><div class="cap"><b>时间轴回放</b><span>点击录像段自动连续播放，分段无缝接续</span></div></div>
       <div class="shot"><img src="images/05-lock.png" alt="访问密码门禁" loading="lazy"><div class="cap"><b>访问密码门禁</b><span>PBKDF2 门禁 + 一键解锁链接</span></div></div>
       <div class="shot"><img src="images/06-settings.png" alt="系统设置" loading="lazy"><div class="cap"><b>系统设置</b><span>存储 / 侦测 / 通知 / AI / 看板 / 安全 / 外观分组导航</span></div></div>
@@ -343,7 +358,7 @@ footer{border-top:1px solid var(--line-soft);padding:36px 0 44px;background:var(
       <div class="step">
         <div class="num">1</div>
         <h3>下载应用包</h3>
-        <p><a href="/downloads/top.zsunny.ainvr.fpk">本站直链下载 fpk 应用包</a>（飞牛 fnOS，v2.3.2；<a href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">GitHub Releases</a> 备用），或克隆源码自行构建：</p>
+        <p><a href="/downloads/top.zsunny.ainvr.fpk">本站直链下载 fpk 应用包</a>（飞牛 fnOS x86_64，v2.3.3；ARM64 机型另见 <a href="https://github.com/zsunny6658/ai-nvr/releases" target="_blank" rel="noopener">GitHub Releases</a>），或克隆源码自行构建：</p>
         <div class="codeblock">git clone https://github.com/zsunny6658/ai-nvr.git
 cd ai-nvr
 mvn -s maven-settings.xml -Pfnos package</div>
