@@ -63,6 +63,12 @@ public class RecordingService {
             Pattern.compile("rec-(.+?)-(\\d{3,})-(\\d{8})-(\\d{6})\\.mp4");
     private static final DateTimeFormatter NAME_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final DateTimeFormatter NAME_TIME = DateTimeFormatter.ofPattern("HHmmss");
+    /**
+     * v2.3.3 日期分层目录名：{@code yyyy-MM-dd}。新写入的分段落
+     * {@code {录像根目录}/{yyyy-MM-dd}/rec-*.mp4}（日期与文件名内嵌的 yyyyMMdd 一致）；
+     * 旧版平铺在根目录的历史文件保持原位、全链路兼容读取。
+     */
+    private static final Pattern DAY_DIR_PATTERN = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     /** 相邻分段起点间隔不超过该值（毫秒）视为同一次连续录像，用于推断中间段时长。 */
     private static final long MERGE_GAP_MS = 300_000L;
     /** v2.3.1 列表缓存 TTL：弹层反复开关 / 批量操作后刷新等短间隔重复请求不再重扫磁盘。 */
@@ -166,22 +172,108 @@ public class RecordingService {
     /** 全量扫描录像目录并重建内存索引（同时清理已不存在的条目）。 */
     private void refreshIndex() {
         File dir = rootDir;
-        String[] names = dir.list((d, name) ->
-                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
         ConcurrentHashMap<String, SegMeta> fresh = new ConcurrentHashMap<>();
-        if (names != null) {
-            for (String name : names) {
-                File f = new File(dir, name);
-                fresh.put(name, new SegMeta(f.length(), f.lastModified()));
-            }
+        for (File f : scanSegmentFiles(dir)) {
+            fresh.put(f.getName(), new SegMeta(f.length(), f.lastModified()));
         }
         segIndex.clear();
         segIndex.putAll(fresh);
-        indexDirMtime = dirMtime(dir);
+        // v2.3.3 日期分层：目录变化检测覆盖根目录 + 全部日期子目录（文件落在子目录内，
+        // 只看根 mtime 会漏检子目录内的增删；日期目录数有限，逐个 stat 代价可忽略）
+        indexDirMtime = layoutMtime(dir);
         // 首次构建完成：list/timeline 从「未就绪返回空」切换到内存索引（缓存同步失效）。
         if (!indexReady) {
             indexReady = true;
             invalidateListCache();
+        }
+    }
+
+    /**
+     * v2.3.3 两层扫描：根目录下的日期子目录（{@code yyyy-MM-dd}，新布局）+ 根目录平铺
+     * （旧布局兼容）。只认符合分段命名规则的 mp4；HLS 缓存等无关子目录天然被日期名
+     * 正则排除。日期目录按名升序，保证扫描顺序稳定。
+     */
+    private static List<File> scanSegmentFiles(File root) {
+        List<File> out = new ArrayList<>();
+        File[] flat = root.listFiles((d, name) ->
+                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
+        if (flat != null) {
+            out.addAll(java.util.Arrays.asList(flat));
+        }
+        File[] days = dayDirs(root);
+        if (days != null) {
+            for (File d : days) {
+                File[] fs = d.listFiles((dir, name) ->
+                        name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
+                if (fs != null) {
+                    out.addAll(java.util.Arrays.asList(fs));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 根目录下的日期子目录（按目录名升序）；无则返回空数组。 */
+    private static File[] dayDirs(File root) {
+        File[] days = root.listFiles(f -> f.isDirectory() && DAY_DIR_PATTERN.matcher(f.getName()).matches());
+        if (days == null) {
+            return new File[0];
+        }
+        java.util.Arrays.sort(days, Comparator.comparing(File::getName));
+        return days;
+    }
+
+    /** 布局最大 mtime：根目录 + 全部日期子目录的最新修改时间（用于增量变化检测）。 */
+    private java.nio.file.attribute.FileTime layoutMtime(File root) {
+        java.nio.file.attribute.FileTime max = dirMtime(root);
+        for (File d : dayDirs(root)) {
+            java.nio.file.attribute.FileTime t = dirMtime(d);
+            if (t != null && (max == null || t.compareTo(max) > 0)) {
+                max = t;
+            }
+        }
+        return max;
+    }
+
+    /**
+     * v2.3.3 由文件名推导分段路径（统一解析器，delete / zip / 播放寻址共用）：
+     * 文件名内嵌 {@code yyyyMMdd}（{@link #TIMELINE_PATTERN} group 3），优先取
+     * {@code {root}/{yyyy-MM-dd}/name}（新布局）；不存在回落根目录平铺（旧布局）；
+     * 再兜底逐日期目录查找（用户手动移动过）。全 miss 时返回推导路径（调用方按
+     * 「文件不存在」报错）。
+     */
+    private File fileFor(String name) {
+        File root = rootDir;
+        String day = dayOfSegment(name);
+        if (day != null) {
+            File f = new File(new File(root, day), name);
+            if (f.isFile()) {
+                return f;
+            }
+        }
+        File flat = new File(root, name);
+        if (flat.isFile()) {
+            return flat;
+        }
+        for (File d : dayDirs(root)) {
+            File f = new File(d, name);
+            if (f.isFile()) {
+                return f;
+            }
+        }
+        return day != null ? new File(new File(root, day), name) : flat;
+    }
+
+    /** 从分段文件名解析所属日期目录名（yyyy-MM-dd）；不符合命名规则返回 null。 */
+    static String dayOfSegment(String name) {
+        Matcher m = TIMELINE_PATTERN.matcher(name);
+        if (!m.matches()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(m.group(3), NAME_DATE).toString();
+        } catch (RuntimeException e) {
+            return null; // 文件名日期非法（手工放进去的文件）：交由平铺/目录兜底
         }
     }
 
@@ -205,7 +297,7 @@ public class RecordingService {
      * 另有分段事件回调（SEGMENT_INDEXER）与后台 30s 刷新双保险。
      */
     private void ensureIndexFresh() {
-        java.nio.file.attribute.FileTime mtime = dirMtime(rootDir);
+        java.nio.file.attribute.FileTime mtime = layoutMtime(rootDir);
         if (mtime == null || indexDirMtime == null) {
             return; // 探测不到 mtime：依赖事件回调与后台刷新兜底
         }
@@ -500,7 +592,7 @@ public class RecordingService {
         for (RecordingSink sink : active.values()) {
             String cur = sink.currentSegmentName();
             if (cur != null && !cur.isBlank() && !segIndex.containsKey(cur)) {
-                File f = new File(rootDir, cur);
+                File f = fileFor(cur); // v2.3.3 日期分层：当前分段在今天的日期目录里
                 if (f.isFile()) {
                     segIndex.put(cur, new SegMeta(f.length(), f.lastModified()));
                 }
@@ -527,8 +619,9 @@ public class RecordingService {
                     "name", name,
                     "size", meta.size(),
                     "lastModified", meta.lastModified(),
-                    // v2.3.1 绝对路径：飞牛桌面内供「在文件管理中打开」（openFile）
-                    "path", new File(rootDir, name).toPath().toAbsolutePath().toString(),
+                    // v2.3.1 绝对路径：飞牛桌面内供「在文件管理中打开」（openFile）；
+                    // v2.3.3 日期分层：路径由统一解析器给出（新布局在日期子目录内）
+                    "path", fileFor(name).toPath().toAbsolutePath().toString(),
                     "recording", recording));
         }
         out.sort(Comparator.comparingLong((Map<String, Object> x) -> (long) x.get("lastModified")).reversed());
@@ -620,13 +713,13 @@ public class RecordingService {
         return Math.min(dur, nominalMs + 60_000L);
     }
 
-    /** 安全解析录像文件（禁止路径穿越）。 */
+    /** 安全解析录像文件（禁止路径穿越）。v2.3.3 日期分层：按文件名推导日期子目录 + 旧平铺兼容。 */
     public File resolveFile(String name) {
         if (name == null || name.contains("/") || name.contains("\\") || name.contains("..")
                 || !name.endsWith(".mp4")) {
             throw ApiException.badRequest("非法文件名");
         }
-        File f = new File(rootDir, name);
+        File f = fileFor(name);
         if (!f.isFile()) {
             throw ApiException.notFound("录像文件不存在：" + name);
         }
@@ -814,12 +907,9 @@ public class RecordingService {
      */
     public Map<String, Object> settingsInfo() {
         File dir = rootDir;
-        long count = 0;
-        File[] fs = dir.listFiles((d, name) ->
-                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
-        if (fs != null) {
-            count = fs.length;
-        }
+        // v2.3.3 日期分层：索引就绪直接读内存条数；否则两层扫描（旧实现只数根目录平铺，
+        // 新布局下会永远显示 0）
+        long count = indexReady ? segIndex.size() : scanSegmentFiles(dir).size();
         Integer segCustom = settingsStore.recordSegmentSec();
         String dirCustom = settingsStore.recordingDir();
         Map<String, Object> m = new LinkedHashMap<>();
@@ -936,8 +1026,13 @@ public class RecordingService {
     /**
      * 删除超出保留天数的录像分段。
      *
-     * <p>判定基准为文件最后修改时间（已封段即封段时间），仅清理符合命名规则的 mp4；
-     * 保留天数为 0（永久）时不清理；任何正在写入的分段都不删除。返回删除的文件数量。</p>
+     * <p>v2.3.3 日期分层优化：日期目录整体过期的（目录名日期早于「今天 − 保留天数」的
+     * 完整天）直接<b>整目录删除</b>——此前逐文件判断 + 逐个删除，上万文件要逐个 stat/unlink；
+     * 现在一个 rm 等价的目录树删除即完成一天，清理耗时从分钟级降到秒级。边界日（恰好等于
+     * cutoff 当天）与旧平铺文件仍按文件最后修改时间逐个判断。任何正在写入的分段都不删除。
+     * 删除后同步维护内存索引，并清理清空的日期目录。</p>
+     *
+     * @return 删除的文件数量
      */
     public int cleanupExpired() {
         int days = retentionDays;
@@ -945,14 +1040,44 @@ public class RecordingService {
             return 0;
         }
         File dir = rootDir;
-        File[] files = dir.listFiles((d, name) ->
-                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
-        if (files == null || files.length == 0) {
-            return 0;
-        }
-        // 所有正在写入的分段名一律不删（它们的时间戳也很新，双重保险）。
         Set<String> writing = writingSegments();
         long cutoff = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000;
+        // 整目录删除边界：目录日期早于该日期的全部内容必然早于 cutoff（文件时间 ≤ 当日末尾）
+        LocalDate wholeDayCutoff = LocalDate.now().minusDays(days);
+        int removed = 0;
+        for (File d : dayDirs(dir)) {
+            LocalDate day;
+            try {
+                day = LocalDate.parse(d.getName());
+            } catch (RuntimeException e) {
+                continue; // 目录名非法（不该发生）：不碰
+            }
+            if (day.isBefore(wholeDayCutoff)) {
+                removed += deleteTreeIfFreeOfWriting(d, writing);
+                continue;
+            }
+            // 边界日 / 今天：逐文件判断（与旧逻辑一致）
+            File[] files = d.listFiles((x, name) ->
+                    name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
+            if (files != null) {
+                removed += deleteExpiredFiles(files, writing, cutoff);
+            }
+            pruneIfEmpty(d);
+        }
+        // 旧布局兼容：根目录平铺的历史分段照旧逐文件清理
+        File[] flat = dir.listFiles((d, name) ->
+                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
+        if (flat != null) {
+            removed += deleteExpiredFiles(flat, writing, cutoff);
+        }
+        if (removed > 0) {
+            log.info("录像保留清理完成：共删除 {} 个过期分段（保留 {} 天）", removed, days);
+        }
+        return removed;
+    }
+
+    /** 逐文件按 cutoff 删除过期分段（边界日与旧平铺路径共用），同步维护内存索引。 */
+    private int deleteExpiredFiles(File[] files, Set<String> writing, long cutoff) {
         int removed = 0;
         for (File f : files) {
             try {
@@ -962,16 +1087,59 @@ public class RecordingService {
                 if (Files.deleteIfExists(f.toPath())) {
                     segIndex.remove(f.getName());
                     removed++;
-                    log.info("清理过期录像（保留 {} 天）：{}", days, f.getName());
+                    log.info("清理过期录像：{}", f.getName());
                 }
             } catch (IOException e) {
                 log.warn("清理录像失败 {}：{}", f.getName(), e.getMessage());
             }
         }
         if (removed > 0) {
-            log.info("录像保留清理完成：共删除 {} 个过期分段", removed);
+            invalidateListCache();
         }
         return removed;
+    }
+
+    /** 整目录删除一个日期目录；目录内含正在写入的分段时跳过保护。返回删除的文件数。 */
+    private int deleteTreeIfFreeOfWriting(File dir, Set<String> writing) {
+        File[] kids = dir.listFiles();
+        if (kids == null) {
+            return 0;
+        }
+        for (File k : kids) {
+            if (writing.contains(k.getName())) {
+                log.warn("日期目录 {} 含正在写入的分段，本轮跳过整目录清理", dir.getName());
+                return 0;
+            }
+        }
+        int removed = 0;
+        boolean allGone = true;
+        for (File k : kids) {
+            try {
+                if (Files.deleteIfExists(k.toPath())) {
+                    segIndex.remove(k.getName());
+                    removed++;
+                }
+            } catch (IOException e) {
+                log.warn("清理过期录像失败 {}：{}", k.getName(), e.getMessage());
+                allGone = false;
+            }
+        }
+        if (allGone && !dir.delete()) {
+            log.warn("过期日期目录删除失败：{}", dir.getAbsolutePath());
+        }
+        if (removed > 0) {
+            log.info("清理过期录像：整目录删除 {}（{} 个分段）", dir.getName(), removed);
+            invalidateListCache();
+        }
+        return removed;
+    }
+
+    /** 目录内已无任何条目时删除该日期目录（保留天数逐文件清理后的收尾）。 */
+    private void pruneIfEmpty(File dir) {
+        File[] kids = dir.listFiles();
+        if (kids != null && kids.length == 0 && !dir.delete()) {
+            log.debug("空日期目录删除失败（下轮重试）：{}", dir.getAbsolutePath());
+        }
     }
 
     /**
@@ -1004,7 +1172,8 @@ public class RecordingService {
      * 容量水位循环覆盖：分段文件总大小超过「所在卷总容量 × 水位百分比」时，按最后修改时间
      * 从最旧开始删除（跳过正在写入的分段），直至回落到水位以内。水位为 0 时不清理。
      *
-     * <p>与保留天数策略（按时间）互补：天数保证"最多留多久"，水位保证"最多占多少"。</p>
+     * <p>与保留天数策略（按时间）互补：天数保证"最多留多久"，水位保证"最多占多少"。
+     * v2.3.3 日期分层：扫描覆盖日期子目录 + 旧平铺；删除后清理空的日期目录。</p>
      */
     public int cleanupByWaterLevel() {
         int pct = waterPercent;
@@ -1017,13 +1186,12 @@ public class RecordingService {
             return 0; // 无法取得卷容量（网络盘等），跳过，避免误删
         }
         long allowed = waterLimitBytes(total);
-        File[] files = dir.listFiles((d, name) ->
-                name.endsWith(".mp4") && FILE_PATTERN.matcher(name).matches());
-        if (files == null || files.length == 0) {
+        List<File> files = scanSegmentFiles(dir);
+        if (files.isEmpty()) {
             return 0;
         }
         Set<String> writing = writingSegments();
-        java.util.Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        files.sort(Comparator.comparingLong(File::lastModified));
         long used = 0;
         for (File f : files) {
             used += f.length();
@@ -1050,6 +1218,10 @@ public class RecordingService {
             }
         }
         if (removed > 0) {
+            for (File d : dayDirs(dir)) {
+                pruneIfEmpty(d);
+            }
+            invalidateListCache();
             log.info("容量水位清理完成：共删除 {} 个分段（当前占用已回落）", removed);
         }
         return removed;

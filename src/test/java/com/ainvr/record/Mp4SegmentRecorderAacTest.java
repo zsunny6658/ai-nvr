@@ -195,9 +195,16 @@ class Mp4SegmentRecorderAacTest {
         assertTrue(rec.segmentCount() >= 1, "至少产出 1 个分段");
 
         File mp4 = null;
-        for (File f : dir.listFiles()) {
-            if (f.getName().endsWith(".mp4")) {
-                mp4 = f;
+        // v2.3.3 日期分层：分段落在 {dir}/{yyyy-MM-dd}/ 子目录，根目录与子目录都找一遍
+        java.util.Deque<File> stack = new java.util.ArrayDeque<>();
+        stack.push(dir);
+        while (!stack.isEmpty() && mp4 == null) {
+            File cur = stack.pop();
+            File[] kids = cur.listFiles();
+            if (kids == null) continue;
+            for (File f : kids) {
+                if (f.isDirectory()) stack.push(f);
+                else if (f.getName().endsWith(".mp4")) mp4 = f;
             }
         }
         assertNotNull(mp4, "应有 MP4 分段文件");

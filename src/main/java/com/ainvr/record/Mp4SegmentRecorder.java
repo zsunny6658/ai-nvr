@@ -747,10 +747,18 @@ public final class Mp4SegmentRecorder {
     }
 
     private void openSegment(long startMs, byte[] config) throws IOException {
+        // v2.3.3 日期分层：分段落 {outDir}/{yyyy-MM-dd}/ 子目录（按开段时刻），目录不存在即建。
+        // 好处：回放按日期 O(1) 定位、过期清理整目录删除、单目录文件数从上万降到一天几百。
+        // 文件名本身含 yyyyMMdd（与目录一致），旧平铺文件仍可被 RecordingService 解析兜底。
+        LocalDateTime now = LocalDateTime.now();
         String name = String.format("rec-%s-%03d-%s.mp4", did,
                 segmentCounter.incrementAndGet(),
-                LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
-        File file = new File(outDir, name);
+                now.format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")));
+        File dayDir = new File(outDir, now.format(DateTimeFormatter.ISO_LOCAL_DATE));
+        if (!dayDir.isDirectory() && !dayDir.mkdirs()) {
+            throw new IOException("录像日期目录创建失败：" + dayDir.getAbsolutePath());
+        }
+        File file = new File(dayDir, name);
 
         outCtx = new AVFormatContext(null);
         int rc = avformat_alloc_output_context2(outCtx, (AVOutputFormat) null, "mp4", file.getAbsolutePath());
